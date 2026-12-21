@@ -1,0 +1,32 @@
+# Unreal Engine 5 — .gitignore padrão
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Releases/
+Script/
+
+# IDEs e arquivos temporários
+.vs/
+.vscode/
+.idea/
+.ignore
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj
+*.xcworkspace
+*.code-workspace
+compile_commands.json
+Makefile
+CMakeLists.txt
+
+# Logs e backups
+*.log
+*.tmp
+*~
+.DS_Store
