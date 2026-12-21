@@ -39,7 +39,7 @@ Todas as janelas de combate e timers **devem ser configurados em milissegundos/s
 
 ### 2.2. Event Dispatchers
 * `OnChronosChanged(NewValue: Float, MaxValue: Float, bIsActive: Boolean)` — alimenta o HUD (`WBP_HUD_Combat`).
-* `OnChronosStateChanged(bActivated: Boolean)` — dispara pós-processamento, VFX e áudio.
+* `OnChronosStateChanged(bActivated: Boolean)` — dispara pós-processamento, VFX e áudio globais. *(A notificação por ator usa a interface `BPI_TimeAffected` com a função `OnTimeDilationChanged`, evitando colisão de nomes.)*
 
 ### 2.3. Funções & Fluxo de Nós Blueprint
 
@@ -52,14 +52,14 @@ Todas as janelas de combate e timers **devem ser configurados em milissegundos/s
 1. `Set bIsChronosActive = true`.
 2. `Set Custom Time Dilation` no `Get Owner` (Jogador) para **`1.0`**.
 3. `For Each Loop` em `TrackedActors`:
-   * `IsValid(Array Element)` → se **True**, `Set Custom Time Dilation(Target = Array Element, Time Dilation = EnemyTimeDilation [0.3])`.
+   * `IsValid(Array Element)` → se **True**, invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** passando `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`).
 4. `Call OnChronosStateChanged(true)` e `Call OnChronosChanged(ChronosMeter, MaxChronos, true)`.
 
 #### C. `DeactivateChronos`
 1. `Branch` em `bIsChronosActive` (se **False**, `Return`).
 2. `Set bIsChronosActive = false`.
 3. `For Each Loop` em `TrackedActors`:
-   * `IsValid(Array Element)` → se **True**, `Set Custom Time Dilation(Target = Array Element, Time Dilation = 1.0)`.
+   * `IsValid(Array Element)` → se **True**, invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** passando `bActive = false` e `TimeDilation = 1.0`.
 4. `Call OnChronosStateChanged(false)` e `Call OnChronosChanged(ChronosMeter, MaxChronos, false)`.
 
 #### D. `AddChronos(Amount: Float)` — **Trava Anti-Bola de Neve**
@@ -74,12 +74,12 @@ Todas as janelas de combate e timers **devem ser configurados em milissegundos/s
    * *Parry* perfeito: `+25.0`
 
 #### E. `RegisterActor(TargetActor: Actor)` / `UnregisterActor(TargetActor: Actor)`
-* **Em `RegisterActor` (chamar no `BeginPlay` de todo inimigo, projétil e armadilha):**
+* **Em `RegisterActor` (chamar no `BeginPlay` de todo inimigo, projétil e armadilha que implemente `BPI_TimeAffected`):**
   1. `IsValid(TargetActor)` → se **False**, `Return`.
   2. `AddUnique(TrackedActors, TargetActor)`.
   3. `Branch` em `bIsChronosActive`:
-     * **True:** `Set Custom Time Dilation(Target = TargetActor, Time Dilation = EnemyTimeDilation [0.3])` — garante que projéteis/inimigos spawnados **durante** o efeito já nasçam desacelerados.
-     * **False:** `Set Custom Time Dilation(Target = TargetActor, Time Dilation = 1.0)`.
+     * **True:** invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** no `TargetActor` com `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`) — garante que projéteis/inimigos spawnados **durante** o efeito já nasçam desacelerados.
+     * **False:** invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** no `TargetActor` com `bActive = false` e `TimeDilation = 1.0`.
   4. `Bind Event to OnDestroyed(TargetActor)` → chamar `UnregisterActor(TargetActor)` para evitar referências nulas.
 * **Em `UnregisterActor`:**
   1. `Remove(TrackedActors, TargetActor)`.
@@ -198,12 +198,14 @@ Todas devem operar em **tempo real (milissegundos)**, usando a duração exata d
 * **Regra do GDD ao atacar:**
   * **Dentro da janela (`bIsComboWindowOpen == true`):** aplica multiplicador `1.15x` de dano e chama `AC_ChronosManager.AddChronos(4.0)` no impacto.
   * **Fora da janela:** o ataque ainda executa normalmente, mas com multiplicador `1.0x` e `0` de ganho de *Chronos*.
+  * **Interação com `AttackCooldown`:** o campo `S_WeaponData.AttackCooldown` bloqueia apenas o início de um **novo combo ou ataque avulso**, **sem bloquear** o *buffer* de encadeamento dentro da `ANS_ComboWindow`.
 
 ---
 
 ## 5. Checklist de Integração na Vertical Slice
 
-1. Criar `DA_Weapon_Katana`, `DA_Weapon_Hammer` e `DA_Weapon_Halberd` em `Content/ChronosEdge/Combat/Data/` (usando uma *PrimaryDataAsset* `PDA_WeaponData`).
-2. Anexar `AC_ChronosManager`, `AC_GrappleComponent`, `AC_Stamina` e `AC_Combat` ao `BP_ChronosCharacter` em `Content/ChronosEdge/Character/`.
-3. No `BeginPlay` de `BP_Enemy_Base` (em `Content/ChronosEdge/Enemies/`), chamar `ChronosManager.RegisterActor(Self)` e adicionar a tag `"Enemy"`.
-4. Nos pontos de ancoragem da arena `LVL_DistritoSuspenso` (em `Content/ChronosEdge/Maps/`), adicionar a tag `"GrapplePoint"`.
+1. Criar `E_DamageType` e `S_WeaponData` em `Content/ChronosEdge/Combat/Data/` e `BPI_TimeAffected` em `Content/ChronosEdge/Core/` (ver [combat_data_specs.md](combat_data_specs.md)).
+2. Criar `DA_Weapon_Katana`, `DA_Weapon_Hammer` e `DA_Weapon_Halberd` em `Content/ChronosEdge/Combat/Data/` (usando uma *PrimaryDataAsset* `PDA_WeaponData` que encapsula `S_WeaponData`).
+3. Anexar `AC_ChronosManager`, `AC_GrappleComponent`, `AC_Stamina` e `AC_Combat` ao `BP_ChronosCharacter` em `Content/ChronosEdge/Character/`.
+4. Em `BP_Enemy_Base` (em `Content/ChronosEdge/Enemies/`), implementar `BPI_TimeAffected` (`OnTimeDilationChanged`), adicionar a tag `"Enemy"` e chamar `ChronosManager.RegisterActor(Self)` no `BeginPlay`.
+5. Nos pontos de ancoragem da arena `LVL_DistritoSuspenso` (em `Content/ChronosEdge/Maps/`), adicionar a tag `"GrapplePoint"`.

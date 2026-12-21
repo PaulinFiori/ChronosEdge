@@ -1,6 +1,9 @@
 # Chronos Edge — Especificação dos Tipos Base de Combate (UE 5.9)
 
-> **Pasta de destino na Unreal Engine:** `Content/ChronosEdge/Combat/Data/`  
+> **Pastas de destino na Unreal Engine:**
+> * `E_DamageType` e `S_WeaponData`: `Content/ChronosEdge/Combat/Data/`
+> * `BPI_TimeAffected`: `Content/ChronosEdge/Core/`
+>
 > **Referências:** [gdd_chronos_edge.md](gdd_chronos_edge.md) (v2.2) e [ue5_architecture.md](ue5_architecture.md)  
 > **Ordem recomendada de criação:** `E_DamageType` → `S_WeaponData` → `BPI_TimeAffected` (pois `S_WeaponData` referencia `E_DamageType`).
 
@@ -21,13 +24,23 @@
 | `2` | `ParryBreak` | Dano/impacto de contra-ataque disparado ao executar um **Parry Perfeito** (`133 ms` base / `200 ms` assistido). Aplica dano massivo de **Postura** no atacante para forçar **Stagger** imediato (ou abrir janela de finalização em chefes). |
 | `3` | `Rupture` | Dano especializado ligado ao eixo de **Ruptura** (Cristais Vermelhos e habilidades de quebra). Ignora mitigação de **Armadura**, aplica dano bônus contra **Escudo** e pode disparar efeitos em área (ex.: explosão ao trocar de arma). |
 
+### Regra de Precedência do `DamageType` no Combate
+O campo `DamageType` definido em `S_WeaponData` estabelece a natureza **base** da arma (por exemplo, `Heavy` no Martelo, preservando sua identidade de impacto inclusive em golpes leves). Em `AC_Combat`, esse valor base **só é sobrescrito por modificadores específicos de ataque**, seguindo a precedência abaixo:
+
+1. **Modificador de Cristal / Habilidade (*Ruptura*):** sobrescreve para `Rupture`.
+2. **Contra-ataque de *Parry* Perfeito:** sobrescreve para `ParryBreak`.
+3. **Golpe Carregado / Pesado (`30 Stamina`):** eleva `Light` para `Heavy` (mantendo `Heavy` se a base já for `Heavy`).
+4. **Padrão (sem modificador acima):** mantém `S_WeaponData.DamageType`.
+
 ---
 
 ## 2. `S_WeaponData` (Blueprint Structure)
 
 * **Asset:** `Content/ChronosEdge/Combat/Data/S_WeaponData`
 * **Tipo:** `Blueprint Structure`
-* **Finalidade:** Definir os dados base de cada arma (usável tanto em `DataTable` `DT_Weapons` quanto em `PrimaryDataAsset` `PDA_WeaponData`).
+* **Finalidade:** Definir os dados base de combate e referências *soft* de cada arma (usável tanto em `DataTable` `DT_Weapons` quanto encapsulada em `PrimaryDataAsset` `PDA_WeaponData`).
+
+> **Nota sobre Fusão e Maestria:** Metadados de receita de fusão (`Núcleos de Arma`, armas base) e passivas de Maestria (ex.: `+15%` dano de Postura no último golpe do combo da Alabarda) devem residir na `PDA_WeaponData` que encapsula `S_WeaponData`, mantendo a `Struct` enxuta para resolução direta em combate.
 
 ### Campos, Tipos e Valores Padrão
 
@@ -37,25 +50,30 @@
 | `2` | `WeaponId` | `Name` | `None` | Identificador interno único (ex.: `Katana`, `Hammer`, `Halberd`) para lookups em tabelas, save e fusões. |
 | `3` | `LightDamage` | `Float` | `15.0` | Dano base do golpe leve (faixa GDD: `12–18`). |
 | `4` | `HeavyDamage` | `Float` | `40.0` | Dano base do golpe carregado/pesado (faixa GDD: `35–45`). |
-| `5` | `PostureDamage` | `Float` | `20.0` | Dano base aplicado à barra de **Postura** do alvo (ao zerar, dispara **Stagger**). |
-| `6` | `AttackRange` | `Float` | `200.0` | Alcance efetivo do golpe em **cm (unidades UE)** (`200.0` = `2,0 m`). Usado em traces de acerto e alcance de IA/lock-on. |
-| `7` | `AttackCooldown` | `Float` | `0.45` | Intervalo mínimo entre ataques em **segundos** (tempo real; referência canônica sem depender de FPS). |
-| `8` | `DamageType` | `E_DamageType` | `Light` | Tipo de dano padrão da arma (pode ser sobrescrito pontualmente por golpes pesados, *Parry* ou Cristais de *Ruptura*). |
-| `9` | `AttackMontage` | `Anim Montage` (**Soft Object Reference**) | `None` | Referência *soft* (`TSoftObjectPtr`) para evitar carregar todas as montagens em memória no boot. Carregar sob demanda via `Async Load Asset` ao equipar a arma no slot. |
+| `5` | `LightPostureDamage` | `Float` | `15.0` | Dano aplicado à barra de **Postura** do alvo em golpes leves. |
+| `6` | `HeavyPostureDamage` | `Float` | `35.0` | Dano elevado aplicado à barra de **Postura** em golpes carregados/pesados (ao zerar, dispara **Stagger**). |
+| `7` | `AttackRange` | `Float` | `200.0` | Alcance efetivo do golpe em **cm (unidades UE)** (`200.0` = `2,0 m`). Usado em traces de acerto e alcance de IA/lock-on. |
+| `8` | `AttackCooldown` | `Float` | `0.45` | Intervalo mínimo em **segundos** (tempo real) para iniciar um **novo combo ou ataque avulso**. **Não** bloqueia o *buffer* de encadeamento dentro da `ANS_ComboWindow` (`300 ms`). |
+| `9` | `DamageType` | `E_DamageType` | `Light` | Tipo de dano base da arma (ex.: `Heavy` no Martelo). Só é sobrescrito por modificadores específicos de ataque (*Parry* → `ParryBreak`, Cristal → `Rupture`, golpe carregado → `Heavy`). |
+| `10` | `WeaponMesh` | `Static Mesh` (**Soft Object Reference**) | `None` | Malha visual da arma carregada sob demanda via `Async Load Asset` ao equipar no slot. *(Usar `Skeletal Mesh` apenas se uma arma futura exigir ossos/animações próprias.)* |
+| `11` | `LightComboMontages` | `Array<Anim Montage>` (**Soft Object Reference**) | `[]` | Lista ordenada de montagens do combo leve (indexada por `ComboIndex`, que é preservado ao trocar de arma). Carregada sob demanda ao equipar. |
+| `12` | `HeavyAttackMontage` | `Anim Montage` (**Soft Object Reference**) | `None` | Montagem do golpe carregado/pesado (`30 Stamina`), carregada sob demanda ao equipar a arma no slot. |
 
-> **Dica na interface da UE 5.9:** Ao selecionar o tipo de `AttackMontage`, pesquise por `Anim Montage`, passe o mouse sobre o item e clique na **seta lateral** para escolher **`Soft Object Reference`** (pino azul-claro com ícone de corrente) em vez de `Object Reference`.
+> **Dica na interface da UE 5.9:** Ao selecionar o tipo de `WeaponMesh`, `LightComboMontages` ou `HeavyAttackMontage`, pesquise por `Static Mesh` ou `Anim Montage`, passe o mouse sobre o item e clique na **seta lateral** para escolher **`Soft Object Reference`** (pino azul-claro com ícone de corrente) em vez de `Object Reference`. Para `LightComboMontages`, alterne em seguida o ícone de container ao lado do tipo para **`Array`** (grade 3×3).
 
 ---
 
 ## 3. `BPI_TimeAffected` (Blueprint Interface)
 
-* **Asset:** `Content/ChronosEdge/Combat/Data/BPI_TimeAffected`
+* **Asset:** `Content/ChronosEdge/Core/BPI_TimeAffected`
 * **Tipo:** `Blueprint Interface`
-* **Finalidade:** Desacoplar o `AC_ChronosManager` de classes concretas (`BP_EnemyBase`, projéteis, armadilhas e perigos ambientais), permitindo que cada ator reaja à ativação/desativação do **Chronos** (`CustomTimeDilation = 0.3` ativo / `1.0` inativo).
+* **Finalidade:** Desacoplar o `AC_ChronosManager` de classes concretas (`BP_Enemy_Base`, projéteis, armadilhas e perigos ambientais), permitindo que cada ator reaja à ativação/desativação do **Chronos** (`CustomTimeDilation = 0.3` ativo / `1.0` inativo).
+
+> **Separação de nomenclatura:** A função da interface chama-se **`OnTimeDilationChanged(bActive, TimeDilation)`**, enquanto o Event Dispatcher do `AC_ChronosManager` (para pós-processamento, VFX e áudio globais) mantém o nome **`OnChronosStateChanged(bActivated)`**, evitando colisão de nomes em Blueprints.
 
 ### Função da Interface
 
-* **Nome da Função:** `OnChronosStateChanged`
+* **Nome da Função:** `OnTimeDilationChanged`
 
 #### Inputs
 
@@ -69,14 +87,14 @@
 ### Notas de Integração
 
 #### Como o `AC_ChronosManager` chama a interface
-1. **Em `ActivateChronos`:** Percorrer `TrackedActors` com `For Each Loop`; para cada `Array Element` válido (`IsValid`), verificar `Does Implement Interface (BPI_TimeAffected)` (ou chamar diretamente o nó de mensagem) e invocar **`OnChronosStateChanged (Message)`** passando `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`).
-2. **Em `DeactivateChronos`:** Percorrer `TrackedActors` e invocar **`OnChronosStateChanged (Message)`** passando `bActive = false` e `TimeDilation = 1.0`.
-3. **Em `RegisterActor(TargetActor)`:** Após `AddUnique(TrackedActors, TargetActor)` e bind em `OnDestroyed`, verificar `bIsChronosActive`. Se `true`, invocar imediatamente **`OnChronosStateChanged (Message)`** no `TargetActor` com `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`) para que inimigos e projéteis spawnados durante o *Chronos* já nasçam desacelerados.
+1. **Em `ActivateChronos`:** Percorrer `TrackedActors` com `For Each Loop`; para cada `Array Element` válido (`IsValid`), verificar `Does Implement Interface (BPI_TimeAffected)` (ou chamar diretamente o nó de mensagem) e invocar **`OnTimeDilationChanged (Message)`** passando `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`).
+2. **Em `DeactivateChronos`:** Percorrer `TrackedActors` e invocar **`OnTimeDilationChanged (Message)`** passando `bActive = false` e `TimeDilation = 1.0`.
+3. **Em `RegisterActor(TargetActor)`:** Após `AddUnique(TrackedActors, TargetActor)` e bind em `OnDestroyed`, verificar `bIsChronosActive`. Se `true`, invocar imediatamente **`OnTimeDilationChanged (Message)`** no `TargetActor` com `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`) para que inimigos e projéteis spawnados durante o *Chronos* já nasçam desacelerados (caso `false`, notificar com `bActive = false` e `TimeDilation = 1.0`).
 
-#### Como o `BP_EnemyBase` deve implementar `BPI_TimeAffected`
-1. Em `BP_EnemyBase` (`Content/ChronosEdge/Enemies/BP_Enemy_Base`), abrir **Class Settings → Interfaces → Implemented Interfaces** e adicionar **`BPI_TimeAffected`**.
+#### Como o `BP_Enemy_Base` deve implementar `BPI_TimeAffected`
+1. Em `BP_Enemy_Base` (`Content/ChronosEdge/Enemies/BP_Enemy_Base`), abrir **Class Settings → Interfaces → Implemented Interfaces** e adicionar **`BPI_TimeAffected`**.
 2. No `BeginPlay`, registrar o inimigo no `AC_ChronosManager` (`RegisterActor(Self)`).
-3. Implementar o evento **`Event OnChronosStateChanged(bActive, TimeDilation)`**:
+3. Implementar o evento **`Event OnTimeDilationChanged(bActive, TimeDilation)`**:
    * **Dilatação do ator:** Chamar **`Set Custom Time Dilation(Target = Self, Time Dilation = TimeDilation)`**. Isso desacelera automaticamente `Tick`, `CharacterMovement`, animações e `AnimMontages` do inimigo para `30%` da velocidade (`0.3`).
    * **Ajuste de timers / IA (quando aplicável):**
      * Timers criados via `Set Timer by Function Name` / `Set Timer by Event` no próprio ator seguem a dilatação do mundo, **não** a `CustomTimeDilation` do ator em todos os contextos — caso use cooldowns manuais de ataque ou timers de janela de telegrafia, prefira controlar por acumulador no `Event Tick` (que respeita `CustomTimeDilation`) ou multiplicar/reagendar o tempo restante por `1 / TimeDilation` ao alternar `bActive`.
@@ -89,27 +107,30 @@
 
 ### 4.1. Checklist de Criação no Content Browser (UE 5.9)
 
-Abra `Content/ChronosEdge/Combat/Data/` no Content Browser e siga a ordem abaixo:
+Siga a ordem abaixo respeitando a pasta de cada asset:
 
-| Passo | Asset | Caminho no Menu de Contexto (Clique Direito) | Ações Principais |
-| :---: | :--- | :--- | :--- |
-| `1` | `E_DamageType` | `Blueprints` → `Enumeration` | Adicionar 4 enumerators: `Light`, `Heavy`, `ParryBreak`, `Rupture`. Salvar (`Ctrl+S`). |
-| `2` | `S_WeaponData` | `Blueprints` → `Structure` | Adicionar os 9 campos na ordem da Seção 2, configurar `DamageType` como `E_DamageType` e `AttackMontage` como `Anim Montage (Soft Object Reference)`. Definir valores padrão e salvar. |
-| `3` | `BPI_TimeAffected` | `Blueprints` → `Blueprint Interface` | Renomear função padrão para `OnChronosStateChanged`, adicionar inputs `bActive` (`Boolean`) e `TimeDilation` (`Float`), compilar e salvar. |
-| `4` | Validação Git LFS | Terminal / Editor | Após salvar os `.uasset`, conferir com `git lfs status` que os 3 arquivos aparecem como ponteiros LFS antes do commit. |
+| Passo | Asset | Pasta no Content Browser | Caminho no Menu de Contexto (Clique Direito) | Ações Principais |
+| :---: | :--- | :--- | :--- | :--- |
+| `1` | `E_DamageType` | `Content/ChronosEdge/Combat/Data/` | `Blueprints` → `Enumeration` | Adicionar 4 enumerators: `Light`, `Heavy`, `ParryBreak`, `Rupture`. Salvar (`Ctrl+S`). |
+| `2` | `S_WeaponData` | `Content/ChronosEdge/Combat/Data/` | `Blueprints` → `Structure` | Adicionar os 12 campos na ordem da Seção 2 (`LightPostureDamage`, `HeavyPostureDamage`, `DamageType`, `WeaponMesh`, `LightComboMontages` como `Array<Soft Object Reference>`, `HeavyAttackMontage` como `Soft Object Reference`). Definir valores padrão e salvar. |
+| `3` | `BPI_TimeAffected` | `Content/ChronosEdge/Core/` | `Blueprints` → `Blueprint Interface` | Renomear função padrão para `OnTimeDilationChanged`, adicionar inputs `bActive` (`Boolean`) e `TimeDilation` (`Float`), compilar e salvar. |
+| `4` | Validação Git LFS | Terminal / Editor | — | Após salvar os `.uasset`, conferir com `git lfs status` que os 3 arquivos aparecem como ponteiros LFS antes do commit. |
 
-### 4.2. Exemplo de Preenchimento — 2 Armas Iniciais (Vertical Slice / GDD v2.2)
+### 4.2. Exemplo de Preenchimento — Arsenal da Vertical Slice (GDD v2.2)
 
-Valores calibrados para o arquétipo **Equilibrado** (HP inimigos: Drone `60`, Atirador `80`, Espadachim `120`; Golpe Leve `12–18`; Golpe Pesado `35–45`):
+Valores calibrados para o arquétipo **Equilibrado** (HP inimigos: Drone `60`, Atirador `80`, Espadachim `120`; Golpe Leve `12–18`; Golpe Pesado `35–45`), incluindo as 2 armas base e a fusão da Vertical Slice:
 
-| Campo (`S_WeaponData`) | Arma 1 — Espada Leve (**Katana**) | Arma 2 — Arma Pesada (**Martelo**) |
-| :--- | :--- | :--- |
-| `WeaponName` | `Katana` | `Martelo` |
-| `WeaponId` | `Katana` | `Hammer` |
-| `LightDamage` | `14.0` | `18.0` |
-| `HeavyDamage` | `35.0` | `45.0` |
-| `PostureDamage` | `18.0` | `40.0` |
-| `AttackRange` | `190.0` *(1,9 m — corte ágil)* | `230.0` *(2,3 m — arco amplo de impacto)* |
-| `AttackCooldown` | `0.35` *(rápida, foco em janela de combo de 300 ms)* | `0.70` *(cadência pesada, alto risco/recompensa)* |
-| `DamageType` | `Light` | `Heavy` |
-| `AttackMontage` | `AM_Katana_Attack` *(Soft Object Reference)* | `AM_Hammer_Attack` *(Soft Object Reference)* |
+| Campo (`S_WeaponData`) | Arma 1 — Espada Leve (**Katana**) | Arma 2 — Arma Pesada (**Martelo**) | Arma 3 — Fusão (**Alabarda** = Katana + Martelo) |
+| :--- | :--- | :--- | :--- |
+| `WeaponName` | `Katana` | `Martelo` | `Alabarda` |
+| `WeaponId` | `Katana` | `Hammer` | `Halberd` |
+| `LightDamage` | `14.0` | `18.0` | `16.0` |
+| `HeavyDamage` | `35.0` | `45.0` | `42.0` |
+| `LightPostureDamage` | `14.0` | `24.0` | `18.0` *(+15% no último golpe via passiva de Maestria)* |
+| `HeavyPostureDamage` | `28.0` | `48.0` | `40.0` *(+15% no último golpe via passiva de Maestria)* |
+| `AttackRange` | `190.0` *(1,9 m — corte ágil)* | `230.0` *(2,3 m — arco amplo de impacto)* | `280.0` *(2,8 m — longo alcance + alto impacto)* |
+| `AttackCooldown` | `0.35` *(novo combo/ataque avulso; não trava `ANS_ComboWindow`)* | `0.70` *(novo combo/ataque avulso; não trava `ANS_ComboWindow`)* | `0.50` *(novo combo/ataque avulso; não trava `ANS_ComboWindow`)* |
+| `DamageType` | `Light` | `Heavy` *(quebra Armadura inclusive em golpes leves; sobrescrito apenas por `ParryBreak`/`Rupture`)* | `Light` *(elevado para `Heavy` em golpes carregados; sobrescrito por `ParryBreak`/`Rupture`)* |
+| `WeaponMesh` | `SM_Weapon_Katana` *(Soft Ref)* | `SM_Weapon_Hammer` *(Soft Ref)* | `SM_Weapon_Halberd` *(Soft Ref)* |
+| `LightComboMontages` | `[AM_Katana_Light01, AM_Katana_Light02, AM_Katana_Light03]` | `[AM_Hammer_Light01, AM_Hammer_Light02, AM_Hammer_Light03]` | `[AM_Halberd_Light01, AM_Halberd_Light02, AM_Halberd_Light03]` |
+| `HeavyAttackMontage` | `AM_Katana_Heavy` *(Soft Ref)* | `AM_Hammer_Heavy` *(Soft Ref)* | `AM_Halberd_Heavy` *(Soft Ref)* |
