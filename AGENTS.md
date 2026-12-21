@@ -1,0 +1,83 @@
+# AGENTS.md — Chronos Edge (Unreal Engine 5.9)
+
+Instruções obrigatórias para qualquer agente de IA (Antigravity, Devin, Codex, Cursor, Claude Code, etc.) atuando neste repositório.
+
+---
+
+## 1. Fonte Única de Verdade (Game Design)
+
+Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_chronos_edge.md](Docs/gdd_chronos_edge.md)**.  
+**Nunca invente números de balanceamento** se eles já estiverem definidos no GDD.
+
+### Resumo das Regras Críticas do GDD (Referência: 60 FPS)
+* **Janelas de Timing:**
+  * *Parry* Perfeito: `8 frames` (~133 ms), sempre medido em **tempo real do jogador** (mesmo durante *Chronos*).
+  * Esquiva Perfeita: `10 frames` (~166 ms).
+  * Encadeamento de Combo: `18 frames` (~300 ms) → `+15%` de dano e gera *Chronos*.
+* **Sistema *Chronos*:**
+  * Implementado via **`CustomTimeDilation`** por ator (`0.3` em inimigos/projéteis/perigos, `1.0` no *Character* do jogador).
+  * Barra `0–100`; limiar mínimo de ativação: `50` (sem custo de entrada); dreno: `20 pts/s`; **ganho de barra = `0` enquanto ativo**.
+  * Recarga fora do *Chronos*: golpe leve na janela `+4`, finalização `+10`, esquiva perfeita `+15`, *parry* perfeito `+25`.
+* **Stamina:** regeneração `28/s` após `0,6s` sem gasto. Golpe leve `0`, carregado `30`, esquiva chão `20`, dash aéreo `25` (1 por salto, resetado ao acertar o gancho), gancho `15` (`18 m`, cooldown `2,0s`).
+* **Troca de Armas:** `2 slots`, cooldown `1,5s`, **mantém a etapa atual do combo** (sem resetar nem estender infinitamente).
+* **Fusão de Armas:** custa `2 Núcleos de Arma`; **não** apaga as armas base (a arma fundida coexiste no inventário).
+* **Escopo da Vertical Slice (MVP):** 1 bioma (*Distrito Suspenso*), 1 arquétipo (*Equilibrado*), 2 armas base (*Katana*, *Martelo*) + 1 fusão (*Alabarda*), 3 cristais (Azul/Branco/Vermelho), 3 inimigos comuns (*Drone*, *Atirador*, *Espadachim*) + 1 chefe (3 fases em `66%` e `33%` de HP).
+  * **Mantenha o foco no MVP:** não implemente outros biomas/arquétipos/fusões fora da *Vertical Slice* a menos que solicitado explicitamente.
+
+---
+
+## 2. Ambiente e Stack Técnica
+
+* **Engine:** Unreal Engine `5.9` (`ChronosEdge.uproject`)
+* **Plugins ativos:**
+  * `Enhanced Input` (padrão de controles — não usar o sistema legado de Input)
+  * `GameplayStateTree` (preferir *StateTree* para IA de inimigos/chefes e estados de combate)
+  * `ControlRig` e `FullBodyIK`
+  * `ModelingToolsEditorMode` (apenas Editor)
+* **Linguagem / Arquitetura:**
+  * Preferir arquitetura orientada a dados (`DataAssets`, `DataTables`, `Structs`, `Enums`) para armas, arquétipos, cristais, inimigos e custos de ação — evitando números *hardcoded* em Blueprints.
+  * Separar responsabilidades em **Actor Components** modulares (ex.: `AC_Combat`, `AC_Chronos`, `AC_Stamina`, `AC_Posture`, `AC_Grapple`, `AC_WeaponManager`, `AC_LockOn`).
+  * Se/quando código C++ (`Source/`) for adicionado, manter regras de cálculo/core em C++ e exposição limpa (`UPROPERTY`/`UFUNCTION`) para Blueprints de animação, VFX e UI.
+
+---
+
+## 3. Convenções de Nomenclatura e Pastas (`Content/`)
+
+Mantenha novos assets do jogo organizados sob `Content/ChronosEdge/` (sem misturar com pastas de template como `Content/ThirdPerson/` ou `Content/LevelPrototyping/`):
+
+```text
+Content/ChronosEdge/
+├── Core/          # GameMode, GameInstance, PlayerController, Interfaces, Structs/Enums
+├── Characters/    # Player, Enemies, Boss (Blueprints, AnimBPs, Montages)
+├── Combat/        # Components (Chronos, Parry, Grapple, Posture), Weapons, DataAssets
+├── Input/         # IA_* (Input Actions) e IMC_* (Input Mapping Contexts)
+├── UI/            # WBP_* (HUD, barra Chronos, Postura, Forja, Menus)
+├── Maps/          # LVL_* (DistritoSuspenso, Gym de combate)
+├── Audio/         # SFX_*, BGM_*
+└── VFX/           # NS_* (Niagara Systems)
+```
+
+### Prefixos Padrão UE5
+| Tipo | Prefixo | Exemplo |
+| :--- | :--- | :--- |
+| Blueprint / Actor / Character | `BP_` | `BP_ChronosCharacter`, `BP_Enemy_Swordsman` |
+| Actor Component | `AC_` | `AC_ChronosComponent`, `AC_GrappleComponent` |
+| Blueprint Interface | `BPI_` | `BPI_Damageable`, `BPI_GrappleTarget` |
+| Widget Blueprint (UI) | `WBP_` | `WBP_HUD_Combat` |
+| Data Asset / Data Table | `DA_` / `DT_` | `DA_Weapon_Katana`, `DT_EnemyStats` |
+| Enum / Struct | `E_` / `F_` (ou `S_`) | `E_CombatState`, `S_WeaponData` |
+| Input Action / Mapping Context | `IA_` / `IMC_` | `IA_Parry`, `IMC_ChronosCombat` |
+| Anim Blueprint / Montage | `ABP_` / `AM_` | `ABP_Player`, `AM_Katana_Light01` |
+| StateTree | `ST_` | `ST_Enemy_Swordsman` |
+| Material / Instance | `M_` / `MI_` | `M_VFX_Afterimage`, `MI_Arena_Metal` |
+| Niagara System | `NS_` | `NS_ParrySpark` |
+| Level / Map | `LVL_` | `LVL_DistritoSuspenso_Greybox` |
+
+---
+
+## 4. Regras de Git e Assets Binários
+
+* **Nunca** commitar `Binaries/`, `Build/`, `DerivedDataCache/`, `Intermediate/`, `Saved/` ou arquivos temporários (já protegidos no `.gitignore`).
+* **Atenção ao limite do GitHub (100 MB por arquivo):** se novos `.uasset` / `.umap` se aproximarem de `50 MB+`, avise o usuário para ativar **Git LFS** antes de commitar.
+* **Evite conflitos em binários:** `.uasset` e `.umap` não fazem merge textual; faça commits pequenos, frequentes e com escopo claro (`feat:`, `fix:`, `chore:`, `docs:`).
+* **Comunicação:** responda sempre em **português (PT-BR)**, de forma objetiva e prática.
