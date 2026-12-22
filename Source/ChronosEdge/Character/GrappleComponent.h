@@ -2,9 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GrappleComponent.generated.h"
 
 class AChronosEnemyBase;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGrappleCooldownStarted, float, Duration);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGrappleCooldownEnded);
 
 /**
  * Componente de gancho (Grapple) do jogador.
@@ -19,7 +23,31 @@ class CHRONOSEDGE_API UGrappleComponent : public UActorComponent
 public:
 	UGrappleComponent();
 
-	// TODO (Vertical Slice): StaminaCost e GrappleCooldown
+	/** Stamina gasta por gancho (GDD secao 5.2). Sem stamina suficiente o gancho nao dispara. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grapple|Cost", meta = (ClampMin = "0.0"))
+	float GrappleStaminaCost = 15.0f;
+
+	/**
+	 * Recarga depois de um gancho bem-sucedido, em segundos de tempo real do jogador:
+	 * o Chronos e o hitstop nao a alteram; a pausa a congela.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grapple|Cost", meta = (ClampMin = "0.0"))
+	float GrappleCooldown = 2.0f;
+
+	/** Disparado quando um gancho bem-sucedido inicia a recarga. */
+	UPROPERTY(BlueprintAssignable, Category = "Grapple|Cost")
+	FOnGrappleCooldownStarted OnCooldownStarted;
+
+	/** Disparado quando a recarga termina. */
+	UPROPERTY(BlueprintAssignable, Category = "Grapple|Cost")
+	FOnGrappleCooldownEnded OnCooldownEnded;
+
+	/** Segundos que faltam para o gancho recarregar; 0 = pronto. */
+	UFUNCTION(BlueprintPure, Category = "Grapple|Cost")
+	float GetCooldownRemaining() const;
+
+	UFUNCTION(BlueprintPure, Category = "Grapple|Cost")
+	bool IsOnCooldown() const { return GetCooldownRemaining() > 0.0f; }
 
 	/** Alcance maximo do gancho em cm (1800.0 = 18 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grapple", meta = (ClampMin = "0.0"))
@@ -78,14 +106,19 @@ public:
 
 	/**
 	 * Dispara o gancho: puxa o inimigo travado, senao o que estiver mais centrado entre inimigo e ponto.
-	 * Retorna true se puxou um inimigo ou lancou o dono. Nao faz nada com o jogador morto.
+	 * Retorna true se puxou um inimigo ou lancou o dono, e so entao gasta stamina e inicia a recarga.
+	 * Nao faz nada com o jogador morto, em recarga ou sem stamina.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Grapple")
 	bool TryGrapple();
 
 private:
+	void StartCooldown();
+	void FinishCooldown();
 	bool GetView(FVector& OutLocation, FVector& OutForward) const;
 	bool HasLineOfSight(const FVector& From, const AActor& Target) const;
 	/** Cosseno do angulo entre a mira e o alvo; 1 = no centro. */
 	float GetAimDot(const AActor& Target) const;
+
+	FTimerHandle CooldownTimer;
 };

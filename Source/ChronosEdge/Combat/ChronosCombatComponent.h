@@ -163,6 +163,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	float GetStamina() const { return CurrentStamina; }
 
+	/** Gasta Cost e reinicia a pausa da regeneracao. Sem stamina suficiente, nao gasta nada e retorna false. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool TrySpendStamina(float Cost);
+
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	EChronosCombatEvent GetLastEvent() const { return LastEvent; }
 
@@ -179,7 +183,6 @@ private:
 	double Now() const;
 	float TimeSince(double Time) const;
 	bool IsWindowOpen(double StartTime, float Window) const;
-	bool TrySpendStamina(float Cost);
 	void DamagePosture(AChronosEnemyBase& Enemy, float Amount);
 	void GainChronos(EChronosGainSource Source) const;
 	void Report(EChronosCombatEvent Event);

@@ -84,7 +84,7 @@ bool FGrapplePullMeleeTest::RunTest(const FString& Parameters)
 	W.Advance(500);
 	TestFalse(TEXT("Chegou"), Enemy->IsBeingPulled());
 	TestEqual(TEXT("Para a 180 cm"), PlanarDistance(W, *Enemy), 180.0f, 2.0f);
-	W.Advance(400);
+	W.Advance(1600);
 	TestFalse(TEXT("Mini-stagger acabou"), Enemy->IsInterrupted());
 	TestNull(TEXT("Perto demais: nao puxa de novo"), Grapple->FindEnemyPullTarget());
 	TestFalse(TEXT("Sem ponto, o gancho falha"), Grapple->TryGrapple());
@@ -135,10 +135,104 @@ bool FGrappleAimPriorityTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Ponto mais centrado: dispara"), Grapple->TryGrapple());
 	TestFalse(TEXT("Inimigo fica"), Enemy->IsBeingPulled());
+	W.Advance(2100);
 
 	Anchor->SetActorLocation(FVector(900.0f, -350.0f, 100.0f));
 	Enemy->SetActorLocation(FVector(800.0f, 0.0f, 0.0f));
 	TestTrue(TEXT("Inimigo mais centrado: dispara"), Grapple->TryGrapple());
+	TestTrue(TEXT("Inimigo puxado"), Enemy->IsBeingPulled());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGrappleStaminaTest, "ChronosEdge.Grapple.StaminaCost", GrappleTestFlags)
+bool FGrappleStaminaTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	UGrappleComponent* Grapple = AddGrapple(W);
+	Grapple->GrappleCooldown = 0.0f;
+	UChronosCombatComponent* Combat = W.Player->GetCombatComponent();
+	AActor* Anchor = SpawnAnchor(W, FVector(800.0f, 0.0f, 200.0f));
+	Anchor->Tags.Add(TEXT("GrapplePoint"));
+	W.Advance(20);
+
+	TestEqual(TEXT("Custo do GDD"), Grapple->GrappleStaminaCost, 15.0f);
+	TestTrue(TEXT("Ponto: dispara"), Grapple->TryGrapple());
+	TestEqual(TEXT("Ponto: gasta 15"), Combat->GetStamina(), Combat->MaxStamina - 15.0f);
+
+	// Sobra 10: menos que o custo.
+	TestTrue(TEXT("Esvazia"), Combat->TrySpendStamina(Combat->GetStamina() - 10.0f));
+	W.Player->GetCharacterMovement()->PendingLaunchVelocity = FVector::ZeroVector;
+	TestFalse(TEXT("Ponto: sem stamina"), Grapple->TryGrapple());
+	TestTrue(TEXT("Nao lanca"), W.Player->GetCharacterMovement()->PendingLaunchVelocity.IsZero());
+	TestEqual(TEXT("Nao gasta"), Combat->GetStamina(), 10.0f);
+
+	Anchor->Destroy();
+	AChronosEnemyBase* Enemy = W.SpawnEnemy(800.0f, 0.0f);
+	W.Advance(20);
+	Grapple->GrappleCooldown = 2.0f;
+	TestFalse(TEXT("Puxao: sem stamina"), Grapple->TryGrapple());
+	TestFalse(TEXT("Inimigo fica"), Enemy->IsBeingPulled());
+	TestFalse(TEXT("Falha nao inicia recarga"), Grapple->IsOnCooldown());
+
+	// Passa a pausa de 0,6 s e regenera acima de 15.
+	W.Advance(1000);
+	const float Before = Combat->GetStamina();
+	TestTrue(TEXT("Puxao: dispara"), Grapple->TryGrapple());
+	TestEqual(TEXT("Puxao: gasta 15"), Combat->GetStamina(), Before - 15.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGrappleCooldownTest, "ChronosEdge.Grapple.Cooldown", GrappleTestFlags)
+bool FGrappleCooldownTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	UGrappleComponent* Grapple = AddGrapple(W);
+	Grapple->OnCooldownStarted.AddDynamic(W.Listener.Get(), &UChronosTestListener::HandleCooldownStarted);
+	Grapple->OnCooldownEnded.AddDynamic(W.Listener.Get(), &UChronosTestListener::HandleCooldownEnded);
+	UChronosCombatComponent* Combat = W.Player->GetCombatComponent();
+	AActor* Anchor = SpawnAnchor(W, FVector(800.0f, 0.0f, 200.0f));
+	Anchor->Tags.Add(TEXT("GrapplePoint"));
+	W.Advance(20);
+
+	TestFalse(TEXT("Comeca pronto"), Grapple->IsOnCooldown());
+	TestTrue(TEXT("Ponto: dispara"), Grapple->TryGrapple());
+	TestEqual(TEXT("Recarga de 2 s"), Grapple->GetCooldownRemaining(), 2.0f, 0.001f);
+	TestEqual(TEXT("Evento de inicio"), W.Listener->CooldownStarts, 1);
+	TestEqual(TEXT("Duracao no evento"), W.Listener->LastCooldown, 2.0f);
+	const float Stamina = Combat->GetStamina();
+	TestFalse(TEXT("Ponto: em recarga"), Grapple->TryGrapple());
+	TestEqual(TEXT("Recarga nao gasta stamina"), Combat->GetStamina(), Stamina);
+
+	// Chronos e dilatacao do jogador nao mudam a recarga: ela corre em tempo real.
+	UChronosComponent* Chronos = W.Player->GetChronosComponent();
+	Chronos->DrainRatePerSecond = 0.0f;
+	Chronos->AddChronos(100.0f);
+	TestTrue(TEXT("Chronos ligado"), Chronos->TryActivate());
+	W.Player->CustomTimeDilation = 0.5f;
+	W.Advance(1000);
+	TestEqual(TEXT("Metade da recarga"), Grapple->GetCooldownRemaining(), 1.0f, 0.03f);
+	W.Advance(900);
+	TestFalse(TEXT("Ponto: ainda em recarga aos 1,9 s"), Grapple->TryGrapple());
+	TestEqual(TEXT("Sem evento de fim ainda"), W.Listener->CooldownEnds, 0);
+	W.Advance(150);
+	TestFalse(TEXT("Recarregado"), Grapple->IsOnCooldown());
+	TestEqual(TEXT("Evento de fim"), W.Listener->CooldownEnds, 1);
+	TestTrue(TEXT("Ponto: liberado"), Grapple->TryGrapple());
+
+	// O mesmo com o puxao de inimigo.
+	W.Advance(2100);
+	Anchor->Destroy();
+	AChronosEnemyBase* Enemy = W.SpawnEnemy(800.0f, 0.0f);
+	W.Advance(20);
+	TestTrue(TEXT("Puxao: dispara"), Grapple->TryGrapple());
+	TestTrue(TEXT("Puxao inicia recarga"), Grapple->IsOnCooldown());
+	W.Advance(1900);
+	Enemy->SetActorLocation(FVector(800.0f, 0.0f, 0.0f));
+	TestNotNull(TEXT("Ha alvo para puxar"), Grapple->FindEnemyPullTarget());
+	TestFalse(TEXT("Puxao: em recarga aos 1,9 s"), Grapple->TryGrapple());
+	TestFalse(TEXT("Inimigo fica"), Enemy->IsBeingPulled());
+	W.Advance(150);
+	TestTrue(TEXT("Puxao: liberado"), Grapple->TryGrapple());
 	TestTrue(TEXT("Inimigo puxado"), Enemy->IsBeingPulled());
 	return true;
 }

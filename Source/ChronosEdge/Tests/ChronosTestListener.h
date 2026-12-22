@@ -20,6 +20,15 @@ public:
 	UFUNCTION()
 	void HandlePlayerDied() { ++Deaths; }
 
+	UFUNCTION()
+	void HandleCooldownStarted(float Duration) { ++CooldownStarts; LastCooldown = Duration; }
+
+	UFUNCTION()
+	void HandleCooldownEnded() { ++CooldownEnds; }
+
+	int32 CooldownStarts = 0;
+	int32 CooldownEnds = 0;
+	float LastCooldown = 0.0f;
 	int32 Deaths = 0;
 	int32 TargetChanges = 0;
 	int32 PauseChanges = 0;

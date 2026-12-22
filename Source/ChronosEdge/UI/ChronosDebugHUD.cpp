@@ -1,6 +1,7 @@
 #include "UI/ChronosDebugHUD.h"
 
 #include "Character/ChronosLockOnComponent.h"
+#include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
@@ -104,6 +105,17 @@ void AChronosDebugHUD::DrawHUD()
 	DrawText(FString::Printf(TEXT("HP %d / %d"), FMath::CeilToInt(Combat->GetHealth()), FMath::RoundToInt(Combat->MaxHealth)),
 		FLinearColor::White, BarX, BarY + BarHeight + 46.0f, Font);
 
+	if (const UGrappleComponent* Grapple = Pawn->FindComponentByClass<UGrappleComponent>())
+	{
+		// Arredonda para cima: nao pode mostrar 0.0s enquanto ainda recarrega.
+		const float Remaining = Grapple->GetCooldownRemaining();
+		const FString Text = Remaining > 0.0f
+			? FString::Printf(TEXT("GRAPPLE: %.1fs"), FMath::CeilToFloat(Remaining * 10.0f) / 10.0f)
+			: FString(TEXT("GRAPPLE: PRONTO"));
+		DrawText(Text, Remaining > 0.0f ? FLinearColor(0.6f, 0.6f, 0.6f) : FLinearColor(0.35f, 0.9f, 0.35f),
+			BarX, BarY + BarHeight + 62.0f, Font);
+	}
+
 	constexpr float FeedbackDuration = 1.0f;
 	if (Combat->GetTimeSinceLastEvent() < FeedbackDuration)
 	{
@@ -117,11 +129,11 @@ void AChronosDebugHUD::DrawHUD()
 		case EChronosCombatEvent::Execution: Message = TEXT("FINALIZACAO!"); break;
 		default: break;
 		}
-		DrawText(Message, FLinearColor::Yellow, BarX, BarY + BarHeight + 66.0f, Font, 1.5f);
+		DrawText(Message, FLinearColor::Yellow, BarX, BarY + BarHeight + 82.0f, Font, 1.5f);
 	}
 	if (Combat->GetTimeSinceStagger() < FeedbackDuration)
 	{
-		DrawText(TEXT("STAGGER"), FLinearColor(1.0f, 0.5f, 0.1f), BarX, BarY + BarHeight + 86.0f, Font, 1.5f);
+		DrawText(TEXT("STAGGER"), FLinearColor(1.0f, 0.5f, 0.1f), BarX, BarY + BarHeight + 102.0f, Font, 1.5f);
 	}
 }
 

@@ -14,6 +14,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -176,10 +177,33 @@ AChronosEnemyBase* UGrappleComponent::FindEnemyPullTarget() const
 	return BestEnemy;
 }
 
+float UGrappleComponent::GetCooldownRemaining() const
+{
+	const UWorld* World = GetWorld();
+	// GetTimerRemaining devolve -1 sem timer ativo.
+	return World ? FMath::Max(0.0f, World->GetTimerManager().GetTimerRemaining(CooldownTimer)) : 0.0f;
+}
+
+void UGrappleComponent::StartCooldown()
+{
+	UWorld* World = GetWorld();
+	if (!World || GrappleCooldown <= 0.0f)
+	{
+		return;
+	}
+
+	// Timer do mundo: ignora o CustomTimeDilation do jogador.
+	World->GetTimerManager().SetTimer(CooldownTimer, this, &UGrappleComponent::FinishCooldown, GrappleCooldown, false);
+	OnCooldownStarted.Broadcast(GrappleCooldown);
+}
+
+void UGrappleComponent::FinishCooldown()
+{
+	OnCooldownEnded.Broadcast();
+}
+
 bool UGrappleComponent::TryGrapple()
 {
-	// TODO (Vertical Slice): StaminaCost e GrappleCooldown
-
 	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
 	if (!OwnerCharacter)
 	{
@@ -187,7 +211,8 @@ bool UGrappleComponent::TryGrapple()
 	}
 
 	UChronosCombatComponent* Combat = OwnerCharacter->FindComponentByClass<UChronosCombatComponent>();
-	if (Combat && Combat->IsDead())
+	if (IsOnCooldown()
+		|| (Combat && (Combat->IsDead() || Combat->GetStamina() < GrappleStaminaCost)))
 	{
 		return false;
 	}
@@ -234,7 +259,10 @@ bool UGrappleComponent::TryGrapple()
 
 	if (Combat)
 	{
+		// So depois do sucesso; a stamina ja foi conferida acima.
+		Combat->TrySpendStamina(GrappleStaminaCost);
 		Combat->ResetAirDash();
 	}
+	StartCooldown();
 	return true;
 }
