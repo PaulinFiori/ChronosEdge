@@ -74,6 +74,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Windows", meta = (ClampMin = "0.0"))
 	float ComboWindow = 0.300f;
 
+	/** Recuperacao de um parry errado, contada do aperto. O parry perfeito a zera. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Windows", meta = (ClampMin = "0.0"))
+	float ParryCooldown = 0.45f;
+
 	/** Assistencia de Janela (GDD secao 9). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Assist")
 	bool bUseWindowAssist = false;
@@ -92,6 +96,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "1.0"))
 	float ComboDamageMultiplier = 1.15f;
+
+	/** Tempo minimo entre golpes leves (duracao do swing). A ComboWindow so comeca a contar depois dele. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "0.0"))
+	float LightAttackCooldown = 0.22f;
 
 	/** Alcance do golpe a partir do centro do jogador, em cm. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "0.0"))
@@ -115,7 +123,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
 	FOnChronosCombatEvent OnCombatEvent;
 
-	/** Golpe leve: esfera curta a frente, atinge o inimigo mais proximo. Retorna true se conectou. */
+	/** Golpe leve: esfera curta a frente, atinge o inimigo mais proximo. Retorna true se conectou; ignorado durante o LightAttackCooldown. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool LightAttack();
 
@@ -123,8 +131,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool ApplyLightHit(AChronosEnemyBase* Target);
 
+	/** Abre a janela de parry. Retorna false em recuperacao de um parry errado. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
-	void StartParry();
+	bool StartParry();
 
 	/** No chao: esquiva com janela perfeita. No ar: dash aereo, 1 por salto. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
@@ -177,6 +186,8 @@ private:
 
 	double ParryStartTime = Never;
 	double DodgeStartTime = Never;
+	double ParryReadyTime = Never;
+	double LightAttackReadyTime = Never;
 	double LastComboHitTime = Never;
 	double LastStaminaSpendTime = Never;
 	double LastEventTime = Never;

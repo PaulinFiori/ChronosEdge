@@ -91,10 +91,60 @@ bool FCombatParryTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Toma dano"), W.Combat->GetHealth(), 80.0f);
 	TestEqual(TEXT("+0 Chronos"), W.Chronos->GetChronos(), 25.0f);
 
+	W.Advance(350);
 	W.Combat->bUseWindowAssist = true;
 	W.Combat->StartParry();
 	W.Advance(190);
 	TestTrue(TEXT("190 ms com assistencia"), W.Combat->ReceiveHit(20.0f, W.Enemy) == EChronosHitResult::Parried);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatParrySpamTest, "ChronosEdge.Combat.ParrySpam", CombatTestFlags)
+bool FCombatParrySpamTest::RunTest(const FString& Parameters)
+{
+	FCombatWorld W;
+
+	TestTrue(TEXT("Primeiro aperto abre a janela"), W.Combat->StartParry());
+	W.Advance(200);
+	TestFalse(TEXT("Em recuperacao aos 200 ms"), W.Combat->StartParry());
+	TestTrue(TEXT("Spam nao reabre a janela"), W.Combat->ReceiveHit(20.0f, W.Enemy) == EChronosHitResult::Damaged);
+	W.Advance(240);
+	TestFalse(TEXT("Ainda em recuperacao aos 440 ms"), W.Combat->StartParry());
+	W.Advance(20);
+	TestTrue(TEXT("Livre aos 460 ms"), W.Combat->StartParry());
+
+	W.Advance(100);
+	TestTrue(TEXT("Parry perfeito"), W.Combat->ReceiveHit(20.0f, W.Enemy) == EChronosHitResult::Parried);
+	TestTrue(TEXT("Perfeito zera a recuperacao"), W.Combat->StartParry());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatAttackSpamTest, "ChronosEdge.Combat.LightAttackSpam", CombatTestFlags)
+bool FCombatAttackSpamTest::RunTest(const FString& Parameters)
+{
+	FCombatWorld W;
+
+	TestTrue(TEXT("Primeiro golpe"), W.Combat->LightAttack());
+	TestFalse(TEXT("Mesmo instante: ignorado"), W.Combat->LightAttack());
+	W.Advance(200);
+	TestFalse(TEXT("200 ms: ignorado"), W.Combat->LightAttack());
+	TestEqual(TEXT("Um golpe so de dano"), W.Enemy->GetHealth(), 105.0f);
+	W.Advance(30);
+	TestTrue(TEXT("230 ms: sai"), W.Combat->LightAttack());
+	TestEqual(TEXT("Com combo"), W.Enemy->GetHealth(), 87.75f);
+
+	// Clique no fim da janela ampliada ainda encadeia.
+	W.Advance(500);
+	W.Combat->LightAttack();
+	TestEqual(TEXT("500 ms: combo"), W.Enemy->GetHealth(), 70.5f);
+	TestEqual(TEXT("+4 por golpe encadeado"), W.Chronos->GetChronos(), 8.0f);
+
+	// Golpe no vazio tambem ocupa o swing.
+	W.Advance(230);
+	W.Enemy->SetActorLocation(FVector(400.0f, 0.0f, 0.0f));
+	TestFalse(TEXT("No vazio"), W.Combat->LightAttack());
+	W.Enemy->SetActorLocation(FVector(150.0f, 0.0f, 0.0f));
+	TestFalse(TEXT("Cooldown do golpe no vazio"), W.Combat->LightAttack());
 	return true;
 }
 
@@ -131,9 +181,10 @@ bool FCombatComboTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("250 ms: +15% de dano"), W.Enemy->GetHealth(), 87.75f);
 	TestEqual(TEXT("+4 Chronos"), W.Chronos->GetChronos(), 4.0f);
 
-	W.Advance(350);
+	// A janela de 300 ms conta a partir do fim do cooldown: fecha aos 520 ms.
+	W.Advance(550);
 	W.Combat->ApplyLightHit(W.Enemy);
-	TestEqual(TEXT("350 ms: dano base"), W.Enemy->GetHealth(), 72.75f);
+	TestEqual(TEXT("550 ms: dano base"), W.Enemy->GetHealth(), 72.75f);
 	TestEqual(TEXT("Sem bonus de Chronos"), W.Chronos->GetChronos(), 4.0f);
 	return true;
 }
@@ -205,13 +256,15 @@ bool FCombatExecutionTest::RunTest(const FString& Parameters)
 
 	W.Enemy->SetActorLocation(FVector(400.0f, 0.0f, 0.0f));
 	TestFalse(TEXT("Fora de alcance"), W.Combat->LightAttack());
+	W.Advance(230);
 	W.Enemy->SetActorLocation(FVector(-150.0f, 0.0f, 0.0f));
 	TestFalse(TEXT("Atras do jogador"), W.Combat->LightAttack());
+	W.Advance(230);
 	W.Enemy->SetActorLocation(FVector(150.0f, 0.0f, 0.0f));
 	TestTrue(TEXT("A frente conecta"), W.Combat->LightAttack());
 	TestEqual(TEXT("Dano aplicado"), W.Enemy->GetHealth(), 105.0f);
 
-	W.Advance(400);
+	W.Advance(550);
 	W.Enemy->ApplyDamage(100.0f);
 	W.Combat->LightAttack();
 	TestTrue(TEXT("HP zerado"), W.Enemy->IsDead());

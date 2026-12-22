@@ -50,10 +50,12 @@ void UChronosCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType
 bool UChronosCombatComponent::LightAttack()
 {
 	const AActor* Owner = GetOwner();
-	if (!Owner || !TrySpendStamina(LightAttackStaminaCost))
+	// O golpe no ar tambem ocupa o swing: o cooldown vale mesmo sem conectar.
+	if (!Owner || Now() < LightAttackReadyTime - TimeTolerance || !TrySpendStamina(LightAttackStaminaCost))
 	{
 		return false;
 	}
+	LightAttackReadyTime = Now() + LightAttackCooldown;
 
 	const FVector Start = Owner->GetActorLocation();
 	const FVector End = Start + Owner->GetActorForwardVector() * FMath::Max(0.0f, AttackRange - AttackRadius);
@@ -84,7 +86,7 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 		return false;
 	}
 
-	const bool bCombo = IsWindowOpen(LastComboHitTime, ComboWindow);
+	const bool bCombo = IsWindowOpen(LastComboHitTime, LightAttackCooldown + ComboWindow);
 	LastComboHitTime = Now();
 
 	if (bCombo)
@@ -105,10 +107,16 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 	return true;
 }
 
-void UChronosCombatComponent::StartParry()
+bool UChronosCombatComponent::StartParry()
 {
+	if (Now() < ParryReadyTime - TimeTolerance)
+	{
+		return false;
+	}
 	ParryStartTime = Now();
+	ParryReadyTime = Now() + ParryCooldown;
 	DodgeStartTime = Never;
+	return true;
 }
 
 bool UChronosCombatComponent::Dodge()
@@ -140,6 +148,7 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 {
 	if (IsWindowOpen(ParryStartTime, bUseWindowAssist ? AssistParryWindow : ParryWindow))
 	{
+		ParryReadyTime = Never;
 		Report(EChronosCombatEvent::PerfectParry);
 		GainChronos(EChronosGainSource::PerfectParry);
 		if (IsValid(Attacker))
