@@ -73,4 +73,91 @@ bool FChronosPatrolWaitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FChronosPatrolDilationTest, "ChronosEdge.Chronos.PatrolWaitCustomDilation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FChronosPatrolDilationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+	Context.SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	World->GetWorldSettings()->NotifyBeginPlay();
+
+	UChronosTimeSubsystem* TimeSubsystem = World->GetSubsystem<UChronosTimeSubsystem>();
+	AChronosEnemyBase* Enemy = World->SpawnActor<AChronosEnemyBase>();
+	AChronosEnemyAIController* Controller = Enemy ? Cast<AChronosEnemyAIController>(Enemy->GetController()) : nullptr;
+
+	if (TestNotNull(TEXT("Subsistema"), TimeSubsystem) && TestNotNull(TEXT("Controller do inimigo"), Controller))
+	{
+		constexpr float Step = 0.01f;
+
+		auto Tick = [&]()
+		{
+			++GFrameCounter;
+			World->Tick(LEVELTICK_All, Step);
+		};
+
+		// Passos ate o acumulador voltar a zero (sem NavMesh, a pausa recomeca).
+		auto CountSteps = [&]()
+		{
+			float Previous = Controller->GetWaitElapsed();
+			for (int32 Count = 1; Count <= 3000; ++Count)
+			{
+				Tick();
+				if (Controller->GetWaitElapsed() < Previous)
+				{
+					return Count;
+				}
+				Previous = Controller->GetWaitElapsed();
+			}
+			return -1;
+		};
+
+		CountSteps(); // alinha no inicio de uma pausa
+		const int32 NormalSteps = CountSteps();
+		TestTrue(TEXT("1.5s reais a 1.0"), FMath::Abs(NormalSteps - 150) <= 1);
+
+		// So o Pawn dilatado.
+		Enemy->CustomTimeDilation = 0.25f;
+		TestTrue(TEXT("6.0s reais com o Pawn a 0.25"), FMath::Abs(CountSteps() - 600) <= 2);
+
+		// Caminho do Chronos: Pawn e controller a 0.25, sem aplicar o fator duas vezes.
+		Enemy->CustomTimeDilation = 1.0f;
+		TimeSubsystem->SetAffectedTimeScale(0.25f);
+		TestEqual(TEXT("Controller a 0.25"), Controller->CustomTimeDilation, 0.25f);
+		TestTrue(TEXT("6.0s reais com Chronos a 0.25"), FMath::Abs(CountSteps() - 600) <= 2);
+		TimeSubsystem->SetAffectedTimeScale(1.0f);
+
+		// Ataque e stagger congelam o acumulador sem zera-lo.
+		auto CheckFrozen = [&](const TCHAR* What)
+		{
+			const float Before = Controller->GetWaitElapsed();
+			for (int32 Index = 0; Index < 10; ++Index)
+			{
+				Tick();
+			}
+			TestEqual(What, Controller->GetWaitElapsed(), Before);
+		};
+
+		for (int32 Index = 0; Index < 30; ++Index)
+		{
+			Tick();
+		}
+		TestTrue(TEXT("Pausa em andamento"), Controller->GetWaitElapsed() > 0.0f);
+
+		TestTrue(TEXT("Ataque iniciado"), Enemy->StartTestAttack(Enemy));
+		CheckFrozen(TEXT("Congelado no ataque"));
+		TestTrue(TEXT("Ainda atacando"), Enemy->IsAttacking());
+
+		TestTrue(TEXT("Stagger iniciado"), Enemy->ApplyPostureDamage(Enemy->MaxPosture));
+		CheckFrozen(TEXT("Congelado no stagger"));
+		TestTrue(TEXT("Ainda atordoado"), Enemy->IsStaggered());
+	}
+
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

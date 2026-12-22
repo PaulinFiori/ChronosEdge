@@ -1,6 +1,5 @@
 #include "Enemies/ChronosEnemyAIController.h"
 
-#include "Chronos/ChronosTimeSubsystem.h"
 #include "Enemies/ChronosEnemyBase.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -41,11 +40,10 @@ void AChronosEnemyAIController::Tick(float DeltaTime)
 		return;
 	}
 
-	// DeltaTime ja vem multiplicado pelo CustomTimeDilation deste controller; usar o delta
-	// do mundo evita aplicar o fator do Chronos duas vezes (0.3 x 0.3).
-	const UChronosTimeSubsystem* TimeSubsystem = GetWorld()->GetSubsystem<UChronosTimeSubsystem>();
-	const float TimeScale = TimeSubsystem ? TimeSubsystem->GetTimeScaleFor(GetPawn()) : 1.0f;
-	WaitElapsed += GetWorld()->GetDeltaSeconds() * TimeScale;
+	// Delta do mundo x dilatacao do Pawn (Chronos ou hitstop). O DeltaTime deste Tick ja vem
+	// dilatado pelo controller; escalar de novo aplicaria o fator duas vezes (0.3 x 0.3).
+	const float PawnDilation = GetPawn() ? GetPawn()->CustomTimeDilation : 1.0f;
+	WaitElapsed += GetWorld()->GetDeltaSeconds() * PawnDilation;
 
 	if (WaitElapsed >= WaitTime - UE_KINDA_SMALL_NUMBER)
 	{
