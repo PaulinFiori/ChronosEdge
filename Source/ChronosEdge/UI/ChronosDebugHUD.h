@@ -9,8 +9,8 @@ class UChronosComponent;
 
 /**
  * HUD de teste: desenha a pausa, a tela de morte, o marcador de lock-on, Chronos, stamina, HP e avisos de combate do pawn controlado, barras dos inimigos e textos flutuantes direto no Canvas.
- * Somente leitura dos componentes. As barras e os overlays somem quando o widget UMG correspondente
- * do AChronosPlayerCharacter existe.
+ * Somente leitura dos componentes. Cada parte some quando o widget UMG correspondente existe
+ * (do AChronosPlayerCharacter ou sobre o inimigo).
  */
 UCLASS()
 class CHRONOSEDGE_API AChronosDebugHUD : public AHUD

@@ -72,6 +72,7 @@ void UChronosHUDWidget::RefreshValues()
 		SetLabel(HealthText, FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Health), FMath::RoundToInt(MaxHealth)));
 		SetBar(StaminaBar, StaminaPercent);
 		SetLabel(StaminaText, FString::Printf(TEXT("%d / %d"), FMath::FloorToInt(Stamina), FMath::RoundToInt(MaxStamina)));
+		RefreshCombatFeedback(*Combat);
 	}
 
 	if (const UChronosComponent* Source = ChronosSource.Get())
@@ -92,6 +93,42 @@ void UChronosHUDWidget::RefreshValues()
 	{
 		SetGrappleRemaining(Grapple->GetCooldownRemaining());
 	}
+}
+
+void UChronosHUDWidget::RefreshCombatFeedback(const UChronosCombatComponent& Combat)
+{
+	if (!CombatFeedbackText)
+	{
+		return;
+	}
+
+	FString Message;
+	float Age = FeedbackDuration;
+	if (Combat.GetTimeSinceLastEvent() < FeedbackDuration)
+	{
+		switch (Combat.GetLastEvent())
+		{
+		case EChronosCombatEvent::ComboHit: Message = TEXT("COMBO!"); break;
+		case EChronosCombatEvent::PerfectParry: Message = TEXT("PARRY PERFEITO!"); break;
+		case EChronosCombatEvent::PerfectDodge: Message = TEXT("ESQUIVA PERFEITA!"); break;
+		case EChronosCombatEvent::Damaged: Message = TEXT("DANO"); break;
+		case EChronosCombatEvent::Execution: Message = TEXT("FINALIZACAO!"); break;
+		default: break;
+		}
+		if (!Message.IsEmpty())
+		{
+			Age = Combat.GetTimeSinceLastEvent();
+		}
+	}
+	// O Stagger nao substitui o ultimo evento: o parry que o causou continua na linha de cima.
+	if (Combat.GetTimeSinceStagger() < FeedbackDuration)
+	{
+		Message += Message.IsEmpty() ? TEXT("STAGGER") : TEXT("\nSTAGGER");
+		Age = FMath::Min(Age, Combat.GetTimeSinceStagger());
+	}
+
+	CombatFeedbackText->SetText(FText::FromString(Message));
+	CombatFeedbackText->SetRenderOpacity(FMath::Clamp((FeedbackDuration - Age) / FeedbackFadeTime, 0.0f, 1.0f));
 }
 
 void UChronosHUDWidget::HandleCooldownStarted(float Duration)

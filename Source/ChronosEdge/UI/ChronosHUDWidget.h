@@ -20,6 +20,10 @@ class CHRONOSEDGE_API UChronosHUDWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	/** Segundos do mundo que cada aviso de combate fica na tela, e o trecho final em que some. */
+	static constexpr float FeedbackDuration = 1.0f;
+	static constexpr float FeedbackFadeTime = 0.4f;
+
 	/** Guarda os componentes (qualquer um pode ser nulo), ouve a recarga do gancho e atualiza. */
 	UFUNCTION(BlueprintCallable, Category = "Chronos|HUD")
 	void BindToPlayer(UChronosCombatComponent* InCombat, UChronosComponent* InChronos, UGrappleComponent* InGrapple);
@@ -92,6 +96,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> GrappleText;
 
+	/** "COMBO!", "PARRY PERFEITO!", "STAGGER" etc. Opcional: sem ele o AChronosDebugHUD escreve os avisos. */
+	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CombatFeedbackText;
+
 protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
@@ -103,6 +111,7 @@ private:
 	void HandleCooldownEnded();
 
 	void SetGrappleRemaining(float Remaining);
+	void RefreshCombatFeedback(const UChronosCombatComponent& Combat);
 
 	TWeakObjectPtr<UChronosCombatComponent> CombatSource;
 	TWeakObjectPtr<UChronosComponent> ChronosSource;

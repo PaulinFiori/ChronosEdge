@@ -5,6 +5,7 @@
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/WidgetComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Enemies/ChronosEnemyAIController.h"
 #include "Engine/World.h"
@@ -13,6 +14,9 @@
 #include "UObject/ConstructorHelpers.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
+#include "UI/ChronosDebugHUD.h"
+#include "UI/ChronosEnemyOverheadWidget.h"
+#include "Character/ChronosLockOnComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 
@@ -23,6 +27,10 @@ namespace
 	/** Trecho final da telegrafia desenhado em vermelho. */
 	constexpr float TelegraphWarningTime = 0.2f;
 	constexpr float TimerTolerance = 1.e-4f;
+
+	/** Altura do widget acima do centro da capsula e meia largura testada contra oclusao, em cm. */
+	constexpr float OverheadHeight = 150.0f;
+	constexpr float OverheadHalfWidth = 40.0f;
 
 	/** Passo (cm) ao procurar, de volta ate o inimigo, um destino de puxao com NavMesh. */
 	constexpr float PullSearchStep = 50.0f;
@@ -49,6 +57,24 @@ AChronosEnemyBase::AChronosEnemyBase()
 	HitFlashShell->SetCastShadow(false);
 	HitFlashShell->SetVisibility(false);
 
+	static ConstructorHelpers::FClassFinder<UChronosEnemyOverheadWidget> OverheadClass(
+		TEXT("/Game/ChronosEdge/UI/WBP_EnemyOverhead"));
+
+	OverheadComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("Overhead"));
+	OverheadComponent->SetupAttachment(GetCapsuleComponent());
+	OverheadComponent->SetRelativeLocation(FVector(0.0f, 0.0f, OverheadHeight));
+	OverheadComponent->SetWidgetSpace(EWidgetSpace::Screen);
+	OverheadComponent->SetDrawAtDesiredSize(true);
+	OverheadComponent->SetPivot(FVector2D(0.5f, 1.0f));
+	OverheadComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OverheadComponent->SetCanEverAffectNavigation(false);
+	if (OverheadClass.Succeeded())
+	{
+		OverheadComponent->SetWidgetClass(OverheadClass.Class);
+	}
+
+	DisplayName = FText::FromString(TEXT("Espadachim"));
+
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	AIControllerClass = AChronosEnemyAIController::StaticClass();
 
@@ -65,6 +91,8 @@ void AChronosEnemyBase::BeginPlay()
 	{
 		TimeSubsystem->RegisterActor(this);
 	}
+
+	UpdateOverhead();
 }
 
 void AChronosEnemyBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -106,6 +134,7 @@ void AChronosEnemyBase::Tick(float DeltaSeconds)
 	}
 
 	UpdateFeedback();
+	UpdateOverhead();
 	if (HitstopEndTime > 0.0)
 	{
 		return; // congelado
@@ -433,6 +462,65 @@ void AChronosEnemyBase::UpdateFeedback()
 	{
 		HitstopEndTime = 0.0;
 		CustomTimeDilation = GetChronosScale();
+	}
+}
+
+UChronosEnemyOverheadWidget* AChronosEnemyBase::GetOverheadWidget() const
+{
+	return Cast<UChronosEnemyOverheadWidget>(OverheadComponent->GetWidget());
+}
+
+bool AChronosEnemyBase::IsAttackImminent() const
+{
+	return IsAttacking() && TelegraphRemaining <= TelegraphWarningTime;
+}
+
+bool AChronosEnemyBase::ShouldShowOverhead(const FVector& ViewLocation, const FRotator& ViewRotation,
+	const ACharacter* Player) const
+{
+	if (IsDead() || (Player && FVector::Dist(GetActorLocation(), Player->GetActorLocation()) > OverheadMaxDistance))
+	{
+		return false;
+	}
+
+	const FVector Anchor = OverheadComponent->GetComponentLocation();
+	if (FVector::DotProduct(ViewRotation.Vector(), Anchor - ViewLocation) <= 0.0f)
+	{
+		return false; // atras da camera
+	}
+
+	// Screen space desenha por cima de tudo: testa o centro e as pontas, como a HUD de debug fazia.
+	const FVector Side = FRotationMatrix(ViewRotation).GetUnitAxis(EAxis::Y) * OverheadHalfWidth;
+	for (const FVector& Point : { Anchor - Side, Anchor, Anchor + Side })
+	{
+		if (AChronosDebugHUD::IsViewBlocked(*GetWorld(), ViewLocation, Point, this, Player))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AChronosEnemyBase::UpdateOverhead()
+{
+	UChronosEnemyOverheadWidget* Widget = GetOverheadWidget();
+	if (!Widget)
+	{
+		return;
+	}
+
+	// O jogador pode nascer depois do inimigo: procura o lock-on ate achar.
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	const APawn* Player = PlayerController ? PlayerController->GetPawn() : nullptr;
+	Widget->BindToEnemy(this, Player ? Player->FindComponentByClass<UChronosLockOnComponent>() : nullptr);
+	Widget->RefreshValues();
+
+	if (PlayerController)
+	{
+		FVector ViewLocation;
+		FRotator ViewRotation;
+		PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
+		OverheadComponent->SetVisibility(ShouldShowOverhead(ViewLocation, ViewRotation, Cast<ACharacter>(Player)));
 	}
 }
 

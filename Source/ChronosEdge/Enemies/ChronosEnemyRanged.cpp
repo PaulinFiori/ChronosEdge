@@ -20,6 +20,7 @@ namespace
 
 AChronosEnemyRanged::AChronosEnemyRanged()
 {
+	DisplayName = FText::FromString(TEXT("Atirador"));
 	MaxHealth = 80.0f;
 	AttackDamage = 15.0f;
 	AttackRange = 900.0f;

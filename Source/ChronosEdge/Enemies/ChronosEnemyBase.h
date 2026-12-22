@@ -4,7 +4,9 @@
 #include "GameFramework/Character.h"
 #include "ChronosEnemyBase.generated.h"
 
+class UChronosEnemyOverheadWidget;
 class UStaticMeshComponent;
+class UWidgetComponent;
 
 /**
  * Classe base dos inimigos comuns (Drone, Atirador, Espadachim).
@@ -20,6 +22,25 @@ public:
 
 	/** CustomTimeDilation durante o hitstop. */
 	static constexpr float HitstopTimeDilation = 0.01f;
+
+	/** Nome mostrado sobre a cabeca quando nao ha estado a avisar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI")
+	FText DisplayName;
+
+	/** Alem desta distancia do jogador (cm) o widget sobre a cabeca some. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI", meta = (ClampMin = "0.0"))
+	float OverheadMaxDistance = 2000.0f;
+
+	UWidgetComponent* GetOverheadComponent() const { return OverheadComponent; }
+
+	/** Widget sobre a cabeca, ou nulo sem classe definida (o AChronosDebugHUD desenha as barras). */
+	UChronosEnemyOverheadWidget* GetOverheadWidget() const;
+
+	/** Vivo, perto do jogador, a frente da camera e sem parede nem o jogador na frente. Player pode ser nulo. */
+	bool ShouldShowOverhead(const FVector& ViewLocation, const FRotator& ViewRotation, const ACharacter* Player) const;
+
+	/** Trecho final da telegrafia. */
+	bool IsAttackImminent() const;
 
 	/** Duracao do flash ao tomar dano de HP ou de Postura. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Feedback", meta = (ClampMin = "0.0"))
@@ -143,11 +164,16 @@ private:
 	void EndPull();
 	void StartHitFlash();
 	void UpdateFeedback();
+	void UpdateOverhead();
 	float GetChronosScale() const;
 
 	// Casca em volta do corpo: um overlay na malha animada exigiria um material proprio do projeto.
 	UPROPERTY(VisibleAnywhere, Category = "Combat|Feedback")
 	TObjectPtr<UStaticMeshComponent> HitFlashShell;
+
+	// Em Screen space; a classe (WBP_EnemyOverhead) pode ser trocada no Blueprint filho.
+	UPROPERTY(VisibleAnywhere, Category = "UI")
+	TObjectPtr<UWidgetComponent> OverheadComponent;
 
 	double HitFlashEndTime = 0.0;
 	double HitstopEndTime = 0.0;

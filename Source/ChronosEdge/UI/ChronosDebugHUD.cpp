@@ -12,6 +12,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "UI/ChronosHUDWidget.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
@@ -21,6 +22,13 @@ namespace
 {
 	/** Altura da barra do inimigo acima do centro da capsula, em cm. */
 	constexpr float EnemyBarHeightOffset = 150.0f;
+
+	/** A HUD UMG ja escreve os avisos de combate. */
+	bool HasCombatFeedbackWidget(const APawn* Pawn)
+	{
+		const AChronosPlayerCharacter* Player = Cast<AChronosPlayerCharacter>(Pawn);
+		return Player && Player->GetHUDWidget() && Player->GetHUDWidget()->CombatFeedbackText;
+	}
 }
 
 bool AChronosDebugHUD::IsViewBlocked(const UWorld& World, const FVector& From, const FVector& To,
@@ -66,8 +74,8 @@ void AChronosDebugHUD::DrawHUD()
 		DrawPlayerBars(*Pawn, *Chronos);
 	}
 
-	// Os avisos de combate ainda nao tem versao em UMG.
-	if (const UChronosCombatComponent* Combat = Pawn->FindComponentByClass<UChronosCombatComponent>())
+	const UChronosCombatComponent* Combat = Pawn->FindComponentByClass<UChronosCombatComponent>();
+	if (Combat && !HasCombatFeedbackWidget(Pawn))
 	{
 		DrawCombatMessages(*Combat);
 	}
@@ -181,7 +189,7 @@ void AChronosDebugHUD::DrawLockOnMarker()
 	const APawn* Pawn = GetOwningPawn();
 	const UChronosLockOnComponent* LockOn = Pawn ? Pawn->FindComponentByClass<UChronosLockOnComponent>() : nullptr;
 	const AChronosEnemyBase* Enemy = LockOn ? LockOn->GetTarget() : nullptr;
-	if (!Enemy || !Enemy->WasRecentlyRendered(0.2f))
+	if (!Enemy || Enemy->GetOverheadWidget() || !Enemy->WasRecentlyRendered(0.2f))
 	{
 		return;
 	}
@@ -257,7 +265,7 @@ void AChronosDebugHUD::DrawEnemyBars()
 	for (TActorIterator<AChronosEnemyBase> It(GetWorld()); It; ++It)
 	{
 		const AChronosEnemyBase* Enemy = *It;
-		if (Enemy->IsDead() || !Enemy->WasRecentlyRendered(0.2f))
+		if (Enemy->IsDead() || Enemy->GetOverheadWidget() || !Enemy->WasRecentlyRendered(0.2f))
 		{
 			continue;
 		}
@@ -301,8 +309,16 @@ void AChronosDebugHUD::DrawFloatingTexts()
 
 	UFont* Font = GEngine->GetMediumFont();
 
+	// Os numeros de dano continuam aqui; as palavras ja estao na HUD UMG.
+	const bool bSkipWords = HasCombatFeedbackWidget(GetOwningPawn());
+
 	for (const FChronosFloatingText& Item : Feedback->GetActiveTexts())
 	{
+		if (bSkipWords && Item.Kind != EChronosFloatingText::Damage && Item.Kind != EChronosFloatingText::Posture)
+		{
+			continue;
+		}
+
 		// Mesma altura das barras (o texto e publicado 100 cm acima do inimigo).
 		const FVector Screen = Project(Item.Location + FVector(0.0f, 0.0f, EnemyBarHeightOffset - 100.0f));
 		if (Screen.Z <= 0.0f)
