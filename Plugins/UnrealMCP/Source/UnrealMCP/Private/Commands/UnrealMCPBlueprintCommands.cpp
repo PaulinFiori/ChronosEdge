@@ -76,12 +76,17 @@ TSharedPtr<FJsonObject> FUnrealMCPBlueprintCommands::HandleCreateBlueprint(const
         return FUnrealMCPCommonUtils::CreateErrorResponse(TEXT("Missing 'name' parameter"));
     }
 
-    // Check if blueprint already exists
-    FString PackagePath = TEXT("/Game/Blueprints/");
-    FString AssetName = BlueprintName;
+    // 'name' pode ser um caminho completo (/Game/Pasta/BP_X) ou apenas o nome do asset
+    const FString FullPath = BlueprintName.StartsWith(TEXT("/")) ? BlueprintName : TEXT("/Game/Blueprints/") + BlueprintName;
+    if (!FPackageName::IsValidLongPackageName(FullPath))
+    {
+        return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Invalid blueprint path: %s"), *FullPath));
+    }
+    const FString PackagePath = FPackageName::GetLongPackagePath(FullPath) + TEXT("/");
+    const FString AssetName = FPackageName::GetShortName(FullPath);
     if (UEditorAssetLibrary::DoesAssetExist(PackagePath + AssetName))
     {
-        return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Blueprint already exists: %s"), *BlueprintName));
+        return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Blueprint already exists: %s"), *FullPath));
     }
 
     // Create the blueprint factory
@@ -94,48 +99,23 @@ TSharedPtr<FJsonObject> FUnrealMCPBlueprintCommands::HandleCreateBlueprint(const
     // Default to Actor if no parent class specified
     UClass* SelectedParentClass = AActor::StaticClass();
     
-    // Try to find the specified parent class
     if (!ParentClass.IsEmpty())
     {
-        FString ClassName = ParentClass;
-        if (!ClassName.StartsWith(TEXT("A")))
+        // Aceita "/Script/Modulo.Classe", "Classe" ou o nome C++ com prefixo A
+        SelectedParentClass = ParentClass.StartsWith(TEXT("/"))
+            ? LoadObject<UClass>(nullptr, *ParentClass)
+            : FindFirstObject<UClass>(*ParentClass, EFindFirstObjectOptions::NativeFirst);
+
+        if (!SelectedParentClass && ParentClass.StartsWith(TEXT("A"), ESearchCase::CaseSensitive))
         {
-            ClassName = TEXT("A") + ClassName;
-        }
-        
-        // First try direct StaticClass lookup for common classes
-        UClass* FoundClass = nullptr;
-        if (ClassName == TEXT("APawn"))
-        {
-            FoundClass = APawn::StaticClass();
-        }
-        else if (ClassName == TEXT("AActor"))
-        {
-            FoundClass = AActor::StaticClass();
-        }
-        else
-        {
-            // Try loading the class using LoadClass which is more reliable than FindObject
-            const FString ClassPath = FString::Printf(TEXT("/Script/Engine.%s"), *ClassName);
-            FoundClass = LoadClass<AActor>(nullptr, *ClassPath);
-            
-            if (!FoundClass)
-            {
-                // Try alternate paths if not found
-                const FString GameClassPath = FString::Printf(TEXT("/Script/Game.%s"), *ClassName);
-                FoundClass = LoadClass<AActor>(nullptr, *GameClassPath);
-            }
+            SelectedParentClass = FindFirstObject<UClass>(*ParentClass.RightChop(1), EFindFirstObjectOptions::NativeFirst);
         }
 
-        if (FoundClass)
+        // Falha em vez de criar silenciosamente um filho de AActor
+        if (!SelectedParentClass || !SelectedParentClass->IsChildOf(AActor::StaticClass())
+            || !FKismetEditorUtilities::CanCreateBlueprintOfClass(SelectedParentClass))
         {
-            SelectedParentClass = FoundClass;
-            UE_LOG(LogTemp, Log, TEXT("Successfully set parent class to '%s'"), *ClassName);
-        }
-        else
-        {
-            UE_LOG(LogTemp, Warning, TEXT("Could not find specified parent class '%s' at paths: /Script/Engine.%s or /Script/Game.%s, defaulting to AActor"), 
-                *ClassName, *ClassName, *ClassName);
+            return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Invalid parent class: %s"), *ParentClass));
         }
     }
     
@@ -153,9 +133,15 @@ TSharedPtr<FJsonObject> FUnrealMCPBlueprintCommands::HandleCreateBlueprint(const
         // Mark the package dirty
         Package->MarkPackageDirty();
 
+        if (!UEditorAssetLibrary::SaveLoadedAsset(NewBlueprint))
+        {
+            return FUnrealMCPCommonUtils::CreateErrorResponse(FString::Printf(TEXT("Blueprint created but not saved: %s"), *FullPath));
+        }
+
         TSharedPtr<FJsonObject> ResultObj = MakeShared<FJsonObject>();
         ResultObj->SetStringField(TEXT("name"), AssetName);
         ResultObj->SetStringField(TEXT("path"), PackagePath + AssetName);
+        ResultObj->SetStringField(TEXT("parent_class"), SelectedParentClass->GetPathName());
         return ResultObj;
     }
 

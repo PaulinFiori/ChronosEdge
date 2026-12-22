@@ -153,7 +153,8 @@ UBlueprint* FUnrealMCPCommonUtils::FindBlueprint(const FString& BlueprintName)
 
 UBlueprint* FUnrealMCPCommonUtils::FindBlueprintByName(const FString& BlueprintName)
 {
-    FString AssetPath = TEXT("/Game/Blueprints/") + BlueprintName;
+    // Aceita caminho completo (/Game/...) ou apenas o nome, relativo a /Game/Blueprints/
+    const FString AssetPath = BlueprintName.StartsWith(TEXT("/")) ? BlueprintName : TEXT("/Game/Blueprints/") + BlueprintName;
     return LoadObject<UBlueprint>(nullptr, *AssetPath);
 }
 
