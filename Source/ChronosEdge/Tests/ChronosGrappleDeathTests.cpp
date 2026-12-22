@@ -259,7 +259,7 @@ bool FPlayerDeathTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Morto"), Combat->IsDead());
 	TestEqual(TEXT("HP zero"), Combat->GetHealth(), 0.0f);
 	TestFalse(TEXT("Lock-on solto"), W.LockOn->IsLockedOn());
-	TestFalse(TEXT("Olhar liberado"), W.PlayerController->IsLookInputIgnored());
+	TestTrue(TEXT("Camera bloqueada"), W.PlayerController->IsLookInputIgnored());
 	TestTrue(TEXT("Movimento bloqueado"), W.PlayerController->IsMoveInputIgnored());
 	TestFalse(TEXT("Nao pula"), W.Player->CanJump());
 	TestFalse(TEXT("Chronos desligado"), Chronos->IsChronosActive());
@@ -274,6 +274,21 @@ bool FPlayerDeathTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Nao trava de novo"), W.LockOn->IsLockedOn());
 	TestTrue(TEXT("Golpe no morto e ignorado"), Combat->ReceiveHit(10.0f, Enemy) == EChronosHitResult::Ignored);
 	TestEqual(TEXT("Morre uma vez so"), W.Listener->Deaths, 1);
+
+	// Entrada de camera, como a do Look do Blueprint, nao chega ao PlayerController.
+	W.PlayerController->RotationInput = FRotator::ZeroRotator;
+	W.PlayerController->AddYawInput(10.0f);
+	W.PlayerController->AddPitchInput(10.0f);
+	TestTrue(TEXT("Mouse nao gira a camera"), W.PlayerController->RotationInput.IsZero());
+
+	// Pausar e retomar nao libera.
+	W.Player->TogglePause();
+	W.Player->TogglePause();
+	TestTrue(TEXT("Continua bloqueada depois da pausa"), W.PlayerController->IsLookInputIgnored());
+
+	TestTrue(TEXT("Morto reinicia"), W.Player->RestartArena());
+	TestFalse(TEXT("Camera liberada no reinicio"), W.PlayerController->IsLookInputIgnored());
+	TestFalse(TEXT("Movimento liberado no reinicio"), W.PlayerController->IsMoveInputIgnored());
 	return true;
 }
 

@@ -4,9 +4,13 @@
 #include "GameFramework/HUD.h"
 #include "ChronosDebugHUD.generated.h"
 
+class UChronosCombatComponent;
+class UChronosComponent;
+
 /**
  * HUD de teste: desenha a pausa, a tela de morte, o marcador de lock-on, Chronos, stamina, HP e avisos de combate do pawn controlado, barras dos inimigos e textos flutuantes direto no Canvas.
- * Somente leitura dos componentes; sera substituida pela HUD em UMG.
+ * Somente leitura dos componentes. As barras e os overlays somem quando o widget UMG correspondente
+ * do AChronosPlayerCharacter existe.
  */
 UCLASS()
 class CHRONOSEDGE_API AChronosDebugHUD : public AHUD
@@ -24,6 +28,10 @@ public:
 		const AActor* Enemy, const ACharacter* Player);
 
 private:
+	/** Chronos, stamina, HP e gancho do jogador. */
+	void DrawPlayerBars(const APawn& Pawn, const UChronosComponent& Chronos);
+	/** COMBO!, PARRY PERFEITO!, STAGGER etc. */
+	void DrawCombatMessages(const UChronosCombatComponent& Combat);
 	void DrawEnemyBars();
 	void DrawLockOnMarker();
 	void DrawPauseOverlay();

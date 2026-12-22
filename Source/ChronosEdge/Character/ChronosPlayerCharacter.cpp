@@ -1,6 +1,8 @@
 #include "Character/ChronosPlayerCharacter.h"
 
+#include "Blueprint/UserWidget.h"
 #include "Character/ChronosLockOnComponent.h"
+#include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "EnhancedInputComponent.h"
@@ -13,6 +15,9 @@
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
+#include "UI/ChronosDeathScreenWidget.h"
+#include "UI/ChronosHUDWidget.h"
+#include "UI/ChronosPauseMenuWidget.h"
 
 AChronosPlayerCharacter::AChronosPlayerCharacter()
 {
@@ -115,6 +120,94 @@ void AChronosPlayerCharacter::NotifyControllerChanged()
 		CreateTestInput();
 		InputSubsystem->AddMappingContext(TestMappingContext, 1);
 	}
+
+	// Possuido depois do BeginPlay (spawn com o jogo ja rodando).
+	if (HasActorBegunPlay())
+	{
+		CreateWidgets();
+	}
+}
+
+void AChronosPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	CreateWidgets();
+}
+
+void AChronosPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (UUserWidget* Widget : { static_cast<UUserWidget*>(HUDWidget), static_cast<UUserWidget*>(PauseMenuWidget),
+		static_cast<UUserWidget*>(DeathScreenWidget) })
+	{
+		if (Widget)
+		{
+			Widget->RemoveFromParent();
+		}
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AChronosPlayerCharacter::CreateWidgets()
+{
+	APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (!PlayerController || !PlayerController->IsLocalPlayerController() || !PlayerController->GetLocalPlayer())
+	{
+		return;
+	}
+
+	if (!HUDWidget && HUDWidgetClass)
+	{
+		HUDWidget = CreateWidget<UChronosHUDWidget>(PlayerController, HUDWidgetClass);
+		if (HUDWidget)
+		{
+			HUDWidget->AddToViewport(0);
+			HUDWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+			// O gancho vem do Blueprint filho, por isso a busca.
+			HUDWidget->BindToPlayer(CombatComponent, ChronosComponent, FindComponentByClass<UGrappleComponent>());
+		}
+	}
+
+	if (!DeathScreenWidget && DeathScreenWidgetClass)
+	{
+		DeathScreenWidget = CreateWidget<UChronosDeathScreenWidget>(PlayerController, DeathScreenWidgetClass);
+		if (DeathScreenWidget)
+		{
+			DeathScreenWidget->AddToViewport(10);
+			DeathScreenWidget->BindToPlayer(this);
+		}
+	}
+
+	if (!PauseMenuWidget && PauseMenuWidgetClass)
+	{
+		PauseMenuWidget = CreateWidget<UChronosPauseMenuWidget>(PlayerController, PauseMenuWidgetClass);
+		if (PauseMenuWidget)
+		{
+			PauseMenuWidget->AddToViewport(20);
+			PauseMenuWidget->BindToPlayer(this);
+		}
+	}
+}
+
+void AChronosPlayerCharacter::SetMenuInput(bool bMenu)
+{
+	APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	PlayerController->SetShowMouseCursor(bMenu);
+	if (bMenu)
+	{
+		// GameAndUI: as teclas (P, R) continuam chegando ao jogo.
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+		PlayerController->SetInputMode(InputMode);
+	}
+	else
+	{
+		PlayerController->SetInputMode(FInputModeGameOnly());
+	}
 }
 
 void AChronosPlayerCharacter::ToggleChronosInput()
@@ -171,17 +264,8 @@ void AChronosPlayerCharacter::TogglePause()
 		return; // o GameMode recusou
 	}
 
-	PlayerController->SetShowMouseCursor(bPause);
-	if (bPause)
-	{
-		FInputModeGameAndUI InputMode;
-		InputMode.SetHideCursorDuringCapture(false);
-		PlayerController->SetInputMode(InputMode);
-	}
-	else
-	{
-		PlayerController->SetInputMode(FInputModeGameOnly());
-	}
+	// Saindo da pausa morto, o cursor fica para o botao da tela de morte.
+	SetMenuInput(bPause || (DeathScreenWidget && CombatComponent->IsDead()));
 	OnPauseToggled.Broadcast(bPause);
 }
 
@@ -197,12 +281,19 @@ void AChronosPlayerCharacter::HandlePlayerDied()
 	ChronosComponent->DeactivateChronos();
 	StopJumping();
 
-	// A queda continua se morrer no ar; so o movimento horizontal e o comando param.
+	// A queda continua se morrer no ar; so o movimento horizontal, o comando e a camera param.
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->Velocity = FVector(0.0f, 0.0f, Movement->Velocity.Z);
 	if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
 	{
 		PlayerController->SetIgnoreMoveInput(true);
+		// Depois do Unlock, que devolve o bloqueio do lock-on (o PlayerController conta os pedidos).
+		PlayerController->SetIgnoreLookInput(true);
+	}
+
+	if (DeathScreenWidget)
+	{
+		SetMenuInput(true);
 	}
 }
 
@@ -223,10 +314,26 @@ bool AChronosPlayerCharacter::RestartArena()
 		return false;
 	}
 
+	ReloadArena();
+	return true;
+}
+
+void AChronosPlayerCharacter::ReloadArena()
+{
+	// O modo de input fica no viewport e passaria para o nivel recarregado.
+	SetMenuInput(false);
+
+	// Devolve os bloqueios da morte, caso o PlayerController sobreviva a recarga (seamless travel).
+	APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (PlayerController && CombatComponent->IsDead())
+	{
+		PlayerController->SetIgnoreMoveInput(false);
+		PlayerController->SetIgnoreLookInput(false);
+	}
+
 	// Nome completo do pacote, sem o prefixo que o PIE acrescenta.
 	const FString Level = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
 	UGameplayStatics::OpenLevel(this, FName(*Level));
-	return true;
 }
 
 void AChronosPlayerCharacter::Landed(const FHitResult& Hit)

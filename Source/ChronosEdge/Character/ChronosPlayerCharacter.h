@@ -7,6 +7,9 @@
 
 class UChronosCombatComponent;
 class UChronosComponent;
+class UChronosDeathScreenWidget;
+class UChronosHUDWidget;
+class UChronosPauseMenuWidget;
 class UChronosLockOnComponent;
 class UInputAction;
 class UInputMappingContext;
@@ -62,20 +65,44 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool RestartArena();
 
+	/** Recarrega o nivel atual, vivo ou morto, devolvendo o input ao jogo. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	void ReloadArena();
+
+	/** Widgets criados no BeginPlay. Sem classe definida, o AChronosDebugHUD continua desenhando a parte. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSubclassOf<UChronosHUDWidget> HUDWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSubclassOf<UChronosPauseMenuWidget> PauseMenuWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "UI")
+	TSubclassOf<UChronosDeathScreenWidget> DeathScreenWidgetClass;
+
+	UChronosHUDWidget* GetHUDWidget() const { return HUDWidget; }
+	UChronosPauseMenuWidget* GetPauseMenuWidget() const { return PauseMenuWidget; }
+	UChronosDeathScreenWidget* GetDeathScreenWidget() const { return DeathScreenWidget; }
+
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void PostInitializeComponents() override;
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual bool CanJumpInternal_Implementation() const override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void NotifyControllerChanged() override;
 
 private:
 	void CreateTestInput();
+	/** Cria os widgets configurados; so para o jogador local, e uma vez. */
+	void CreateWidgets();
+	/** Mostra o cursor e libera os cliques nos menus, ou devolve o input ao jogo. */
+	void SetMenuInput(bool bMenu);
 	void ToggleChronosInput();
 	void RestartInput();
 
-	/** Solta o lock-on, desliga o Chronos e tira o controle de movimento. */
+	/** Solta o lock-on, desliga o Chronos e tira o controle de movimento e de camera. */
 	UFUNCTION()
 	void HandlePlayerDied();
 	void DebugFillChronosInput();
@@ -94,6 +121,15 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UChronosLockOnComponent> LockOnComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UChronosHUDWidget> HUDWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UChronosPauseMenuWidget> PauseMenuWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UChronosDeathScreenWidget> DeathScreenWidget;
 
 	// Input de teste montado em C++, ate existirem os assets IA_* / IMC_* de combate.
 	UPROPERTY(Transient)

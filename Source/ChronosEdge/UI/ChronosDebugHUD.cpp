@@ -1,6 +1,7 @@
 #include "UI/ChronosDebugHUD.h"
 
 #include "Character/ChronosLockOnComponent.h"
+#include "Character/ChronosPlayerCharacter.h"
 #include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
@@ -53,43 +54,61 @@ void AChronosDebugHUD::DrawHUD()
 	};
 
 	const APawn* Pawn = GetOwningPawn();
-	const UChronosComponent* Chronos = Pawn ? Pawn->FindComponentByClass<UChronosComponent>() : nullptr;
-	if (!Chronos || Chronos->MaxChronos <= 0.0f)
+	if (!Pawn)
 	{
 		return;
 	}
 
+	const AChronosPlayerCharacter* Player = Cast<AChronosPlayerCharacter>(Pawn);
+	const UChronosComponent* Chronos = Pawn->FindComponentByClass<UChronosComponent>();
+	if ((!Player || !Player->GetHUDWidget()) && Chronos && Chronos->MaxChronos > 0.0f)
+	{
+		DrawPlayerBars(*Pawn, *Chronos);
+	}
+
+	// Os avisos de combate ainda nao tem versao em UMG.
+	if (const UChronosCombatComponent* Combat = Pawn->FindComponentByClass<UChronosCombatComponent>())
+	{
+		DrawCombatMessages(*Combat);
+	}
+}
+
+namespace
+{
 	constexpr float BarX = 32.0f;
 	constexpr float BarY = 32.0f;
 	constexpr float BarWidth = 260.0f;
 	constexpr float BarHeight = 20.0f;
+}
 
-	const float Current = Chronos->GetChronos();
-	const bool bActive = Chronos->IsChronosActive();
-	const bool bReady = Current >= Chronos->ActivationThreshold;
+void AChronosDebugHUD::DrawPlayerBars(const APawn& Pawn, const UChronosComponent& Chronos)
+{
+	const float Current = Chronos.GetChronos();
+	const bool bActive = Chronos.IsChronosActive();
+	const bool bReady = Current >= Chronos.ActivationThreshold;
 
 	const FLinearColor FillColor = bActive ? FLinearColor(0.1f, 0.85f, 1.0f)
 		: bReady ? FLinearColor(0.45f, 0.65f, 1.0f)
 		: FLinearColor(0.35f, 0.35f, 0.35f);
 
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f), BarX, BarY, BarWidth, BarHeight);
-	DrawRect(FillColor, BarX, BarY, BarWidth * FMath::Clamp(Current / Chronos->MaxChronos, 0.0f, 1.0f), BarHeight);
+	DrawRect(FillColor, BarX, BarY, BarWidth * FMath::Clamp(Current / Chronos.MaxChronos, 0.0f, 1.0f), BarHeight);
 
 	// Marca do limiar de ativacao (50 de 100 no GDD).
-	const float ThresholdX = BarX + BarWidth * FMath::Clamp(Chronos->ActivationThreshold / Chronos->MaxChronos, 0.0f, 1.0f);
+	const float ThresholdX = BarX + BarWidth * FMath::Clamp(Chronos.ActivationThreshold / Chronos.MaxChronos, 0.0f, 1.0f);
 	DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.6f), ThresholdX - 1.0f, BarY, 2.0f, BarHeight);
 
 	// Arredonda para baixo: 49.9 nao pode aparecer como 50 enquanto ainda nao ativa.
 	const FString Value = FString::Printf(TEXT("CHRONOS %d / %d"),
-		FMath::FloorToInt(Current), FMath::RoundToInt(Chronos->MaxChronos));
-	const FString State = bActive ? FString::Printf(TEXT("ATIVO (%.1fx)"), Chronos->TimeDilationFactor)
+		FMath::FloorToInt(Current), FMath::RoundToInt(Chronos.MaxChronos));
+	const FString State = bActive ? FString::Printf(TEXT("ATIVO (%.1fx)"), Chronos.TimeDilationFactor)
 		: FString(bReady ? TEXT("PRONTO [Q]") : TEXT("CARREGANDO [K]"));
 
 	UFont* Font = GEngine->GetSmallFont();
 	DrawText(Value, FLinearColor::White, BarX, BarY + BarHeight + 14.0f, Font);
 	DrawText(State, FillColor, BarX, BarY + BarHeight + 30.0f, Font);
 
-	const UChronosCombatComponent* Combat = Pawn->FindComponentByClass<UChronosCombatComponent>();
+	const UChronosCombatComponent* Combat = Pawn.FindComponentByClass<UChronosCombatComponent>();
 	if (!Combat || Combat->MaxStamina <= 0.0f)
 	{
 		return;
@@ -105,7 +124,7 @@ void AChronosDebugHUD::DrawHUD()
 	DrawText(FString::Printf(TEXT("HP %d / %d"), FMath::CeilToInt(Combat->GetHealth()), FMath::RoundToInt(Combat->MaxHealth)),
 		FLinearColor::White, BarX, BarY + BarHeight + 46.0f, Font);
 
-	if (const UGrappleComponent* Grapple = Pawn->FindComponentByClass<UGrappleComponent>())
+	if (const UGrappleComponent* Grapple = Pawn.FindComponentByClass<UGrappleComponent>())
 	{
 		// Arredonda para cima: nao pode mostrar 0.0s enquanto ainda recarrega.
 		const float Remaining = Grapple->GetCooldownRemaining();
@@ -115,12 +134,16 @@ void AChronosDebugHUD::DrawHUD()
 		DrawText(Text, Remaining > 0.0f ? FLinearColor(0.6f, 0.6f, 0.6f) : FLinearColor(0.35f, 0.9f, 0.35f),
 			BarX, BarY + BarHeight + 62.0f, Font);
 	}
+}
 
+void AChronosDebugHUD::DrawCombatMessages(const UChronosCombatComponent& Combat)
+{
+	UFont* Font = GEngine->GetSmallFont();
 	constexpr float FeedbackDuration = 1.0f;
-	if (Combat->GetTimeSinceLastEvent() < FeedbackDuration)
+	if (Combat.GetTimeSinceLastEvent() < FeedbackDuration)
 	{
 		const TCHAR* Message = TEXT("");
-		switch (Combat->GetLastEvent())
+		switch (Combat.GetLastEvent())
 		{
 		case EChronosCombatEvent::ComboHit: Message = TEXT("COMBO!"); break;
 		case EChronosCombatEvent::PerfectParry: Message = TEXT("PARRY PERFEITO!"); break;
@@ -131,7 +154,7 @@ void AChronosDebugHUD::DrawHUD()
 		}
 		DrawText(Message, FLinearColor::Yellow, BarX, BarY + BarHeight + 82.0f, Font, 1.5f);
 	}
-	if (Combat->GetTimeSinceStagger() < FeedbackDuration)
+	if (Combat.GetTimeSinceStagger() < FeedbackDuration)
 	{
 		DrawText(TEXT("STAGGER"), FLinearColor(1.0f, 0.5f, 0.1f), BarX, BarY + BarHeight + 102.0f, Font, 1.5f);
 	}
@@ -188,7 +211,8 @@ void AChronosDebugHUD::DrawLockOnMarker()
 
 void AChronosDebugHUD::DrawPauseOverlay()
 {
-	if (GetWorld()->IsPaused())
+	const AChronosPlayerCharacter* Player = Cast<AChronosPlayerCharacter>(GetOwningPawn());
+	if (GetWorld()->IsPaused() && (!Player || !Player->GetPauseMenuWidget()))
 	{
 		DrawCenteredOverlay(TEXT("PAUSADO - [ESC] Retomar  (ou P)"), FLinearColor(0.0f, 0.0f, 0.0f, 0.55f));
 	}
@@ -197,6 +221,11 @@ void AChronosDebugHUD::DrawPauseOverlay()
 void AChronosDebugHUD::DrawDeathOverlay()
 {
 	const APawn* Pawn = GetOwningPawn();
+	const AChronosPlayerCharacter* Player = Cast<AChronosPlayerCharacter>(Pawn);
+	if (Player && Player->GetDeathScreenWidget())
+	{
+		return;
+	}
 	const UChronosCombatComponent* Combat = Pawn ? Pawn->FindComponentByClass<UChronosCombatComponent>() : nullptr;
 	// Pausado, so o aviso de pausa: os dois textos ficariam um sobre o outro.
 	if (Combat && Combat->IsDead() && !GetWorld()->IsPaused())
