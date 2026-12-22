@@ -5,7 +5,9 @@
 #include "Feedback/ChronosFeedbackCue.h"
 #include "ChronosFeedbackComponent.generated.h"
 
+class AChronosAfterimage;
 class UCameraShakeBase;
+class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -27,7 +29,8 @@ struct FChronosShakeSettings
 };
 
 /**
- * Game feel do jogador: ouve o combate, o Chronos e o gancho e toca tremor, som e efeito.
+ * Game feel do jogador: ouve o combate, o Chronos e o gancho e toca tremor, som, efeito
+ * e o rastro visual da esquiva.
  * Todos os assets sao opcionais. Nada toca com o jogo pausado.
  */
 UCLASS(ClassGroup = (ChronosEdge), Blueprintable, meta = (BlueprintSpawnableComponent))
@@ -88,6 +91,29 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|VFX")
 	TObjectPtr<UNiagaraSystem> ParryEffect;
 
+	/** M_ChronosAfterimage (parametros Color e Opacity). Sem ele, nao ha rastro visual. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Afterimage")
+	TObjectPtr<UMaterialInterface> AfterimageMaterial;
+
+	/** Cor emissiva do rastro; valores acima de 1 aumentam o brilho. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Afterimage")
+	FLinearColor AfterimageColor{ 0.15f, 0.7f, 2.0f };
+
+	/** Fade do rastro, em segundos do jogador. 0 desliga. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Afterimage", meta = (ClampMin = "0.0"))
+	float AfterimageDuration = 0.35f;
+
+	/** Cor do rastro e do pulso quando a esquiva vira Perfeita. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Afterimage")
+	FLinearColor PerfectAfterimageColor{ 6.0f, 3.5f, 0.6f };
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Afterimage", meta = (ClampMin = "0.0"))
+	float PerfectAfterimageDuration = 0.45f;
+
+	/** Quanto o segundo pulso da Esquiva Perfeita infla (0.25 = ate 125%). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Afterimage", meta = (ClampMin = "0.0"))
+	float PerfectPulseGrowth = 0.25f;
+
 	/** Toca o que estiver configurado para o momento. Location e o ponto do impacto. */
 	UFUNCTION(BlueprintCallable, Category = "Feedback")
 	void PlayCue(EChronosFeedbackCue Cue, FVector Location);
@@ -97,6 +123,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UFUNCTION()
@@ -105,6 +132,14 @@ private:
 	UFUNCTION()
 	void HandleGrappleFired();
 
+	UFUNCTION()
+	void HandlePlayerDied();
+
+	void SpawnDodgeAfterimage();
+	/** Realca o rastro da ultima esquiva no chao e solta o segundo pulso, uma vez por esquiva. */
+	void HighlightPerfectDodge();
+	void ClearAfterimages();
+
 	void PlayShake(const FChronosShakeSettings& Settings) const;
 	void PlayImpactSound(USoundBase* Sound, const FVector& Location) const;
 	void SpawnImpactEffect(UNiagaraSystem* Effect, const FVector& Location) const;
@@ -112,4 +147,7 @@ private:
 	float GetWorldTimeScale() const;
 
 	TMap<EChronosFeedbackCue, int32> CueCounts;
+	TArray<TWeakObjectPtr<AChronosAfterimage>> Afterimages;
+	/** Rastro na origem da janela de Esquiva Perfeita (o dash aereo nao tem janela). */
+	TWeakObjectPtr<AChronosAfterimage> DodgeOriginAfterimage;
 };

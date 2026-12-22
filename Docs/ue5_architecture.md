@@ -16,7 +16,7 @@
 | `Enemies/` | `AChronosEnemyBase`, `AChronosEnemyRanged`, `AChronosEnemyDrone`, `AChronosProjectile`, `AChronosEnemyAIController` | Inimigos e IA |
 | `Feedback/` | `UChronosFeedbackComponent`, `UChronosCameraShake`, `EChronosFeedbackCue` | Tremor, som e VFX |
 | `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
-| `Tests/` | — | 59 testes de automação (`ChronosEdge.*`) |
+| `Tests/` | — | 63 testes de automação (`ChronosEdge.*`) |
 
 `BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons e efeitos.
 
@@ -46,7 +46,7 @@ As janelas são controladas por código, não por `AnimNotifyState`.
 * **Golpe pesado** (`E`): 30 de stamina, 40 de dano, 35 de Postura. Zerar a Postura causa Stagger; um pesado em inimigo já em Stagger é o **finalizador** (`2x`).
 * **Parry** (`F`): no sucesso, 100 de Postura no atacante.
 * **Esquiva / dash** (`Shift`): 20 de stamina no chão, 25 no ar (1 por salto, resetado ao pousar ou acertar o gancho). Dash por *root motion* (`400 cm` em `0.2 s`) na direção do input; sem input, para longe do alvo travado ou para a frente.
-* **Esquiva Perfeita:** a origem da esquiva continua "atingível" durante a janela, então um golpe que acertaria ali conta como esquivado. **Ainda não há rastro visual (*afterimage*)**, apesar do GDD 4.1 pedir.
+* **Esquiva Perfeita:** a origem da esquiva continua "atingível" durante a janela, então um golpe que acertaria ali conta como esquivado. O rastro visual dessa origem está na seção 6.
 * **Gancho:** alcance `18 m`, 15 de stamina. Lança o jogador até o ponto de ancoragem ou puxa o inimigo.
 * **Hitstop:** `0.04 s` no leve, `0.08 s` no pesado e no parry.
 
@@ -85,6 +85,10 @@ O `UChronosFeedbackComponent` ouve o combate, o Chronos e o gancho (`EChronosFee
 * **Pitch sob Chronos:** `0.8` nos sons de impacto e no `PerfectDodgeSound`. Os sons do próprio jogador (Chronos, gancho, esquiva) não mudam.
 * **VFX Niagara:** `NS_HitImpact` (golpes) e `NS_ParrySpark` (parry e stagger).
 * **Hit flash:** `M_ChronosHitFlash` como *overlay* no corpo do inimigo por `0.12 s`.
+* **Rastro da esquiva (*afterimage*):** `AChronosAfterimage` (`UPoseableMeshComponent` com a pose copiada, sem colisão e sem sombra), criado pelo `UChronosFeedbackComponent` na origem de toda esquiva ou dash aéreo, com *fade* de `0.35 s`. Material `M_ChronosAfterimage` (aditivo, `Color` e `Opacity`), atribuído no `BP_ThirdPersonCharacter`; sem material, não há rastro.
+  * **Esquiva Perfeita:** o rastro da origem vira dourado, reinicia o *fade* (`0.45 s`) e solta um segundo pulso que infla até `125%`. Uma vez por esquiva.
+  * Fica no tempo do jogador (o Chronos não o desacelera), para na pausa e é removido se o jogador morrer ou for destruído.
+  * Cores, durações e o tamanho do pulso são `UPROPERTY`; o GDD não os define.
 
 ---
 

@@ -5,10 +5,14 @@
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "Engine/World.h"
+#include "Feedback/ChronosAfterimage.h"
 #include "Feedback/ChronosCameraShake.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -22,6 +26,7 @@ void UChronosFeedbackComponent::BeginPlay()
 	if (UChronosCombatComponent* Combat = Owner->FindComponentByClass<UChronosCombatComponent>())
 	{
 		Combat->OnFeedbackCue.AddUniqueDynamic(this, &UChronosFeedbackComponent::PlayCue);
+		Combat->OnPlayerDied.AddUniqueDynamic(this, &UChronosFeedbackComponent::HandlePlayerDied);
 	}
 	if (UChronosComponent* Chronos = Owner->FindComponentByClass<UChronosComponent>())
 	{
@@ -32,6 +37,16 @@ void UChronosFeedbackComponent::BeginPlay()
 	{
 		Grapple->OnGrappleFired.AddUniqueDynamic(this, &UChronosFeedbackComponent::HandleGrappleFired);
 	}
+}
+
+void UChronosFeedbackComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Fim de nivel ja leva os rastros junto com o mundo.
+	if (EndPlayReason == EEndPlayReason::Destroyed)
+	{
+		ClearAfterimages();
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void UChronosFeedbackComponent::PlayCue(EChronosFeedbackCue Cue, FVector Location)
@@ -62,6 +77,7 @@ void UChronosFeedbackComponent::PlayCue(EChronosFeedbackCue Cue, FVector Locatio
 		break;
 	case EChronosFeedbackCue::PerfectDodge:
 		PlayImpactSound(PerfectDodgeSound, Location);
+		HighlightPerfectDodge();
 		break;
 	case EChronosFeedbackCue::Stagger:
 		PlayShake(StaggerShake);
@@ -90,6 +106,8 @@ void UChronosFeedbackComponent::PlayCue(EChronosFeedbackCue Cue, FVector Locatio
 		}
 		break;
 	case EChronosFeedbackCue::Dodge:
+		// A esquiva avisa antes de o dash andar: a malha ainda esta na origem.
+		SpawnDodgeAfterimage();
 		if (DodgeSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, DodgeSound, Location);
@@ -110,6 +128,62 @@ void UChronosFeedbackComponent::HandleChronosStateChanged(bool bChronosOn, float
 void UChronosFeedbackComponent::HandleGrappleFired()
 {
 	PlayCue(EChronosFeedbackCue::Grapple, GetOwner()->GetActorLocation());
+}
+
+void UChronosFeedbackComponent::HandlePlayerDied()
+{
+	ClearAfterimages();
+}
+
+void UChronosFeedbackComponent::SpawnDodgeAfterimage()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character)
+	{
+		return;
+	}
+	Afterimages.RemoveAll([](const TWeakObjectPtr<AChronosAfterimage>& Ghost) { return !Ghost.IsValid(); });
+
+	AChronosAfterimage* Ghost = AChronosAfterimage::Spawn(
+		Character->GetMesh(), AfterimageMaterial, AfterimageColor, AfterimageDuration);
+	if (Ghost)
+	{
+		Afterimages.Add(Ghost);
+	}
+	if (!Character->GetCharacterMovement()->IsFalling())
+	{
+		DodgeOriginAfterimage = Ghost;
+	}
+}
+
+void UChronosFeedbackComponent::HighlightPerfectDodge()
+{
+	AChronosAfterimage* Ghost = DodgeOriginAfterimage.Get();
+	if (!Ghost)
+	{
+		return;
+	}
+	// Varios golpes na mesma janela nao repetem o destaque.
+	DodgeOriginAfterimage.Reset();
+
+	Ghost->Restart(PerfectAfterimageColor, PerfectAfterimageDuration, 0.0f);
+	if (AChronosAfterimage* Pulse = Ghost->SpawnPulse(PerfectAfterimageColor, PerfectAfterimageDuration, PerfectPulseGrowth))
+	{
+		Afterimages.Add(Pulse);
+	}
+}
+
+void UChronosFeedbackComponent::ClearAfterimages()
+{
+	for (const TWeakObjectPtr<AChronosAfterimage>& Ghost : Afterimages)
+	{
+		if (Ghost.IsValid())
+		{
+			Ghost->Destroy();
+		}
+	}
+	Afterimages.Reset();
+	DodgeOriginAfterimage.Reset();
 }
 
 void UChronosFeedbackComponent::PlayShake(const FChronosShakeSettings& Settings) const

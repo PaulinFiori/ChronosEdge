@@ -30,7 +30,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
 
 * **UI em UMG:** `WBP_HUD_Combat` (com o texto `CombatFeedbackText`), `WBP_PauseMenu`, `WBP_DeathScreen`, `WBP_EnemyOverhead`. O `AChronosDebugHUD` cobre o que não tem widget.
 * **Inimigos:** Espadachim (`BP_EnemyDummy`), Atirador (`AChronosEnemyRanged`), Drone Aéreo (`AChronosEnemyDrone`). Lock-on em alvo aéreo afasta o `SpringArm`. Chefe ainda não existe.
-* **Game feel:** tremor de câmera procedural, golpe pesado (`E`) com Postura e finalizador, *hit flash* (`M_ChronosHitFlash`), VFX (`NS_HitImpact`, `NS_ParrySpark`), sons placeholder (incluindo `DodgeSound`), dash direcional. A Esquiva Perfeita vale na origem do dash; o rastro visual ainda não existe.
+* **Game feel:** tremor de câmera procedural, golpe pesado (`E`) com Postura e finalizador, *hit flash* (`M_ChronosHitFlash`), VFX (`NS_HitImpact`, `NS_ParrySpark`), sons placeholder (incluindo `DodgeSound`), dash direcional. A Esquiva Perfeita vale na origem do dash, onde fica o rastro visual (`AChronosAfterimage`, `M_ChronosAfterimage`), destacado em dourado quando ela acontece.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada/ondas. Não propor nem implementar esse loop.
 
 ---
@@ -44,7 +44,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
   * Responsabilidades separadas em componentes: `UChronosCombatComponent` (HP, stamina, janelas, dash), `UChronosComponent`, `UChronosLockOnComponent`, `UGrappleComponent`, `UChronosFeedbackComponent`.
   * Detalhes em **[Docs/ue5_architecture.md](Docs/ue5_architecture.md)**.
 * **Build (Linux):** com o Editor fechado, usar `-NoUBA`. Comandos em `Docs/ue5_architecture.md`, seção 9.
-* **Testes:** 59 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
+* **Testes:** 63 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
 
 ---
 
