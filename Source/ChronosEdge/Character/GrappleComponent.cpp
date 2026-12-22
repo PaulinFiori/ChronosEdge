@@ -264,5 +264,6 @@ bool UGrappleComponent::TryGrapple()
 		Combat->ResetAirDash();
 	}
 	StartCooldown();
+	OnGrappleFired.Broadcast();
 	return true;
 }

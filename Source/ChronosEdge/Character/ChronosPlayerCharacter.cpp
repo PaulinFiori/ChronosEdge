@@ -7,6 +7,7 @@
 #include "Combat/ChronosCombatComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Feedback/ChronosFeedbackComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -24,6 +25,7 @@ AChronosPlayerCharacter::AChronosPlayerCharacter()
 	ChronosComponent = CreateDefaultSubobject<UChronosComponent>(TEXT("Chronos"));
 	CombatComponent = CreateDefaultSubobject<UChronosCombatComponent>(TEXT("Combat"));
 	LockOnComponent = CreateDefaultSubobject<UChronosLockOnComponent>(TEXT("LockOn"));
+	FeedbackComponent = CreateDefaultSubobject<UChronosFeedbackComponent>(TEXT("Feedback"));
 }
 
 void AChronosPlayerCharacter::CreateTestInput()
@@ -39,6 +41,11 @@ void AChronosPlayerCharacter::CreateTestInput()
 
 	LightAttackAction = NewObject<UInputAction>(this);
 	TestMappingContext->MapKey(LightAttackAction, EKeys::LeftMouseButton);
+	HeavyAttackAction = NewObject<UInputAction>(this);
+	for (const FKey& Key : HeavyAttackKeys)
+	{
+		TestMappingContext->MapKey(HeavyAttackAction, Key);
+	}
 	ParryAction = NewObject<UInputAction>(this);
 	TestMappingContext->MapKey(ParryAction, EKeys::F);
 	DodgeAction = NewObject<UInputAction>(this);
@@ -90,6 +97,7 @@ void AChronosPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 	CreateTestInput();
 	EnhancedInput->BindAction(ToggleChronosAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::ToggleChronosInput);
 	EnhancedInput->BindAction(LightAttackAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::LightAttackInput);
+	EnhancedInput->BindAction(HeavyAttackAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::HeavyAttackInput);
 	EnhancedInput->BindAction(ParryAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::ParryInput);
 	EnhancedInput->BindAction(DodgeAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::DodgeInput);
 	EnhancedInput->BindAction(LockOnAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::LockOnInput);
@@ -223,6 +231,11 @@ void AChronosPlayerCharacter::DebugFillChronosInput()
 void AChronosPlayerCharacter::LightAttackInput()
 {
 	CombatComponent->LightAttack();
+}
+
+void AChronosPlayerCharacter::HeavyAttackInput()
+{
+	CombatComponent->HeavyAttack();
 }
 
 void AChronosPlayerCharacter::ParryInput()

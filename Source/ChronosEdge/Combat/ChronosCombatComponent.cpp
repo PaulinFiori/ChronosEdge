@@ -49,19 +49,32 @@ void UChronosCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 bool UChronosCombatComponent::LightAttack()
 {
-	const AActor* Owner = GetOwner();
-	// O golpe no ar tambem ocupa o swing: o cooldown vale mesmo sem conectar.
-	if (!Owner || bIsDead || Now() < LightAttackReadyTime - TimeTolerance || !TrySpendStamina(LightAttackStaminaCost))
+	return TryStartSwing(LightAttackStaminaCost, LightAttackCooldown) && ApplyLightHit(FindMeleeTarget());
+}
+
+bool UChronosCombatComponent::HeavyAttack()
+{
+	return TryStartSwing(HeavyAttackStaminaCost, HeavyAttackCooldown) && ApplyHeavyHit(FindMeleeTarget());
+}
+
+bool UChronosCombatComponent::TryStartSwing(float StaminaCost, float Cooldown)
+{
+	if (!GetOwner() || bIsDead || Now() < AttackReadyTime - TimeTolerance || !TrySpendStamina(StaminaCost))
 	{
 		return false;
 	}
-	LightAttackReadyTime = Now() + LightAttackCooldown;
+	AttackReadyTime = Now() + Cooldown;
+	return true;
+}
 
+AChronosEnemyBase* UChronosCombatComponent::FindMeleeTarget() const
+{
+	const AActor* Owner = GetOwner();
 	const FVector Start = Owner->GetActorLocation();
 	const FVector End = Start + Owner->GetActorForwardVector() * FMath::Max(0.0f, AttackRange - AttackRadius);
 
 	TArray<FHitResult> Hits;
-	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ChronosLightAttack), false, Owner);
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ChronosMeleeAttack), false, Owner);
 	GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity,
 		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackRadius), QueryParams);
 
@@ -75,8 +88,7 @@ bool UChronosCombatComponent::LightAttack()
 			Target = Enemy;
 		}
 	}
-
-	return ApplyLightHit(Target);
+	return Target;
 }
 
 bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
@@ -96,6 +108,7 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 		GainChronos(EChronosGainSource::ComboHit);
 	}
 
+	OnFeedbackCue.Broadcast(EChronosFeedbackCue::LightHit, Target->GetActorLocation());
 	DamagePosture(*Target, LightPostureDamage);
 	ApplyHitstop(HitstopDuration, Target);
 
@@ -105,6 +118,50 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 		GainChronos(EChronosGainSource::Execution);
 	}
 	return true;
+}
+
+bool UChronosCombatComponent::ApplyHeavyHit(AChronosEnemyBase* Target)
+{
+	if (bIsDead || !IsValid(Target) || Target->IsDead())
+	{
+		return false;
+	}
+
+	LastComboHitTime = Never;
+	// Lido antes da postura: o golpe que quebra nao leva o bonus.
+	const bool bFinisher = Target->IsStaggered();
+	OnFeedbackCue.Broadcast(EChronosFeedbackCue::HeavyHit, Target->GetActorLocation());
+	const bool bBrokePosture = DamagePosture(*Target, HeavyPostureDamage);
+	Report(bFinisher ? EChronosCombatEvent::Finisher
+		: bBrokePosture ? EChronosCombatEvent::PostureBreak : EChronosCombatEvent::HeavyHit);
+	ApplyHitstop(HeavyHitstopDuration, Target);
+
+	if (Target->ApplyDamage(HeavyAttackDamage * (bFinisher ? FinisherDamageMultiplier : 1.0f)))
+	{
+		// O aviso de finalizador vale mais que o de finalizacao.
+		if (!bFinisher)
+		{
+			Report(EChronosCombatEvent::Execution);
+		}
+		GainChronos(EChronosGainSource::Execution);
+	}
+	return true;
+}
+
+const TCHAR* UChronosCombatComponent::GetEventMessage(EChronosCombatEvent Event)
+{
+	switch (Event)
+	{
+	case EChronosCombatEvent::ComboHit: return TEXT("COMBO!");
+	case EChronosCombatEvent::PerfectParry: return TEXT("PARRY PERFEITO!");
+	case EChronosCombatEvent::PerfectDodge: return TEXT("ESQUIVA PERFEITA!");
+	case EChronosCombatEvent::Damaged: return TEXT("DANO");
+	case EChronosCombatEvent::Execution: return TEXT("FINALIZACAO!");
+	case EChronosCombatEvent::HeavyHit: return TEXT("GOLPE PESADO!");
+	case EChronosCombatEvent::Finisher: return TEXT("FINALIZADOR!");
+	case EChronosCombatEvent::PostureBreak: return TEXT("POSTURA QUEBRADA!");
+	default: return TEXT("");
+	}
 }
 
 bool UChronosCombatComponent::StartParry()
@@ -164,6 +221,13 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 		if (IsValid(Attacker))
 		{
 			UChronosCombatFeedbackSubsystem::Show(*Attacker, EChronosFloatingText::Parry, TEXT("PARRY!"));
+		}
+		// Faisca entre os dois; sem atacante, no jogador.
+		const FVector OwnerLocation = GetOwner()->GetActorLocation();
+		OnFeedbackCue.Broadcast(EChronosFeedbackCue::PerfectParry,
+			IsValid(Attacker) ? (OwnerLocation + Attacker->GetActorLocation()) * 0.5f : OwnerLocation);
+		if (IsValid(Attacker))
+		{
 			DamagePosture(*Attacker, ParryPostureDamage);
 		}
 		ApplyHitstop(ParryHitstopDuration, Attacker);
@@ -174,11 +238,13 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 	{
 		Report(EChronosCombatEvent::PerfectDodge);
 		GainChronos(EChronosGainSource::PerfectDodge);
+		OnFeedbackCue.Broadcast(EChronosFeedbackCue::PerfectDodge, GetOwner()->GetActorLocation());
 		return EChronosHitResult::PerfectDodged;
 	}
 
 	CurrentHealth = FMath::Max(0.0f, CurrentHealth - FMath::Max(0.0f, Damage));
 	Report(EChronosCombatEvent::Damaged);
+	OnFeedbackCue.Broadcast(EChronosFeedbackCue::Damaged, GetOwner()->GetActorLocation());
 	if (CurrentHealth <= 0.0f)
 	{
 		bIsDead = true;
@@ -219,13 +285,16 @@ bool UChronosCombatComponent::TrySpendStamina(float Cost)
 	return true;
 }
 
-void UChronosCombatComponent::DamagePosture(AChronosEnemyBase& Enemy, float Amount)
+bool UChronosCombatComponent::DamagePosture(AChronosEnemyBase& Enemy, float Amount)
 {
-	if (Enemy.ApplyPostureDamage(Amount))
+	if (!Enemy.ApplyPostureDamage(Amount))
 	{
-		LastStaggerTime = Now();
-		OnCombatEvent.Broadcast(EChronosCombatEvent::Stagger);
+		return false;
 	}
+	LastStaggerTime = Now();
+	OnCombatEvent.Broadcast(EChronosCombatEvent::Stagger);
+	OnFeedbackCue.Broadcast(EChronosFeedbackCue::Stagger, Enemy.GetActorLocation());
+	return true;
 }
 
 void UChronosCombatComponent::GainChronos(EChronosGainSource Source) const

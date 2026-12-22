@@ -8,6 +8,7 @@
 class UChronosCombatComponent;
 class UChronosComponent;
 class UChronosDeathScreenWidget;
+class UChronosFeedbackComponent;
 class UChronosHUDWidget;
 class UChronosPauseMenuWidget;
 class UChronosLockOnComponent;
@@ -32,6 +33,12 @@ public:
 	UChronosCombatComponent* GetCombatComponent() const { return CombatComponent; }
 
 	UChronosLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
+
+	UChronosFeedbackComponent* GetFeedbackComponent() const { return FeedbackComponent; }
+
+	/** Teclas do golpe pesado. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
+	TArray<FKey> HeavyAttackKeys = { EKeys::E };
 
 	/** Teclas de lock-on do input de teste (editaveis no Blueprint filho). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
@@ -107,6 +114,7 @@ private:
 	void HandlePlayerDied();
 	void DebugFillChronosInput();
 	void LightAttackInput();
+	void HeavyAttackInput();
 	void ParryInput();
 	void DodgeInput();
 	void LockOnInput();
@@ -121,6 +129,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UChronosLockOnComponent> LockOnComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Feedback", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UChronosFeedbackComponent> FeedbackComponent;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UChronosHUDWidget> HUDWidget;
@@ -146,6 +157,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ParryAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> HeavyAttackAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> DodgeAction;

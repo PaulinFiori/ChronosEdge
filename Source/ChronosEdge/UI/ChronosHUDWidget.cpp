@@ -106,22 +106,14 @@ void UChronosHUDWidget::RefreshCombatFeedback(const UChronosCombatComponent& Com
 	float Age = FeedbackDuration;
 	if (Combat.GetTimeSinceLastEvent() < FeedbackDuration)
 	{
-		switch (Combat.GetLastEvent())
-		{
-		case EChronosCombatEvent::ComboHit: Message = TEXT("COMBO!"); break;
-		case EChronosCombatEvent::PerfectParry: Message = TEXT("PARRY PERFEITO!"); break;
-		case EChronosCombatEvent::PerfectDodge: Message = TEXT("ESQUIVA PERFEITA!"); break;
-		case EChronosCombatEvent::Damaged: Message = TEXT("DANO"); break;
-		case EChronosCombatEvent::Execution: Message = TEXT("FINALIZACAO!"); break;
-		default: break;
-		}
+		Message = UChronosCombatComponent::GetEventMessage(Combat.GetLastEvent());
 		if (!Message.IsEmpty())
 		{
 			Age = Combat.GetTimeSinceLastEvent();
 		}
 	}
 	// O Stagger nao substitui o ultimo evento: o parry que o causou continua na linha de cima.
-	if (Combat.GetTimeSinceStagger() < FeedbackDuration)
+	if (Combat.GetTimeSinceStagger() < FeedbackDuration && Combat.GetLastEvent() != EChronosCombatEvent::PostureBreak)
 	{
 		Message += Message.IsEmpty() ? TEXT("STAGGER") : TEXT("\nSTAGGER");
 		Age = FMath::Min(Age, Combat.GetTimeSinceStagger());

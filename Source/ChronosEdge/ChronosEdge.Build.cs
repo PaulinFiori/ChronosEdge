@@ -15,7 +15,8 @@ public class ChronosEdge : ModuleRules
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem",
-			"UMG"
+			"UMG",
+			"Niagara"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

@@ -150,19 +150,10 @@ void AChronosDebugHUD::DrawCombatMessages(const UChronosCombatComponent& Combat)
 	constexpr float FeedbackDuration = 1.0f;
 	if (Combat.GetTimeSinceLastEvent() < FeedbackDuration)
 	{
-		const TCHAR* Message = TEXT("");
-		switch (Combat.GetLastEvent())
-		{
-		case EChronosCombatEvent::ComboHit: Message = TEXT("COMBO!"); break;
-		case EChronosCombatEvent::PerfectParry: Message = TEXT("PARRY PERFEITO!"); break;
-		case EChronosCombatEvent::PerfectDodge: Message = TEXT("ESQUIVA PERFEITA!"); break;
-		case EChronosCombatEvent::Damaged: Message = TEXT("DANO"); break;
-		case EChronosCombatEvent::Execution: Message = TEXT("FINALIZACAO!"); break;
-		default: break;
-		}
+		const TCHAR* Message = UChronosCombatComponent::GetEventMessage(Combat.GetLastEvent());
 		DrawText(Message, FLinearColor::Yellow, BarX, BarY + BarHeight + 82.0f, Font, 1.5f);
 	}
-	if (Combat.GetTimeSinceStagger() < FeedbackDuration)
+	if (Combat.GetTimeSinceStagger() < FeedbackDuration && Combat.GetLastEvent() != EChronosCombatEvent::PostureBreak)
 	{
 		DrawText(TEXT("STAGGER"), FLinearColor(1.0f, 0.5f, 0.1f), BarX, BarY + BarHeight + 102.0f, Font, 1.5f);
 	}

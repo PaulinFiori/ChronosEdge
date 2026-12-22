@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Feedback/ChronosFeedbackCue.h"
 #include "ChronosCombatComponent.generated.h"
 
 class AChronosEnemyBase;
@@ -28,14 +29,20 @@ enum class EChronosCombatEvent : uint8
 	PerfectDodge,
 	Damaged,
 	Execution,
-	Stagger
+	Stagger,
+	HeavyHit,
+	/** Golpe pesado num inimigo ja em Stagger. */
+	Finisher,
+	/** Golpe pesado que zerou a Postura. */
+	PostureBreak
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnChronosCombatEvent, EChronosCombatEvent, Event);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPlayerDied);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnChronosCombatCue, EChronosFeedbackCue, Cue, FVector, Location);
 
 /**
- * Combate do jogador: HP, stamina, janelas de timing e golpe leve (GDD v2.2, secoes 4.1 e 5).
+ * Combate do jogador: HP, stamina, janelas de timing e golpes leve e pesado (GDD v2.2, secoes 4.1 e 5).
  * Tempos em segundos do mundo: o CustomTimeDilation do Chronos nao altera as janelas.
  * Os padroes sao os do arquetipo Equilibrado.
  */
@@ -104,6 +111,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "0.0"))
 	float LightAttackCooldown = 0.22f;
 
+	/** Golpe carregado / quebra (GDD secao 5.2: 30 de Stamina, 35 a 45 de dano). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Heavy Attack", meta = (ClampMin = "0.0"))
+	float HeavyAttackStaminaCost = 30.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Heavy Attack", meta = (ClampMin = "0.0"))
+	float HeavyAttackDamage = 40.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Heavy Attack", meta = (ClampMin = "0.0"))
+	float HeavyPostureDamage = 35.0f;
+
+	/** Multiplicador do golpe pesado contra um inimigo em Stagger. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Heavy Attack", meta = (ClampMin = "1.0"))
+	float FinisherDamageMultiplier = 2.0f;
+
+	/** Duracao do swing pesado: bloqueia os dois ataques. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Heavy Attack", meta = (ClampMin = "0.0"))
+	float HeavyAttackCooldown = 0.45f;
+
 	/** Alcance do golpe a partir do centro do jogador, em cm. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "0.0"))
 	float AttackRange = 200.0f;
@@ -123,8 +148,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hitstop", meta = (ClampMin = "0.0"))
 	float ParryHitstopDuration = 0.08f;
 
+	/** Idem, no golpe pesado. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Hitstop", meta = (ClampMin = "0.0"))
+	float HeavyHitstopDuration = 0.08f;
+
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
 	FOnChronosCombatEvent OnCombatEvent;
+
+	/** Momentos de impacto, com o ponto onde aconteceram (audio, VFX e tremor). */
+	UPROPERTY(BlueprintAssignable, Category = "Combat")
+	FOnChronosCombatCue OnFeedbackCue;
 
 	/** Disparado uma vez, quando o HP chega a 0. */
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
@@ -140,6 +173,17 @@ public:
 	/** Aplica um golpe leve ja conectado (chamado pelo LightAttack e futuros notifies). */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool ApplyLightHit(AChronosEnemyBase* Target);
+
+	/** Golpe pesado: mesmo alcance do leve, gasta Stamina. Retorna true se conectou. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool HeavyAttack();
+
+	/** Aplica um golpe pesado ja conectado. Nao gasta Stamina e interrompe a cadeia de combo. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool ApplyHeavyHit(AChronosEnemyBase* Target);
+
+	/** Texto do aviso de cada evento, para as HUDs. Vazio se o evento nao tem aviso proprio. */
+	static const TCHAR* GetEventMessage(EChronosCombatEvent Event);
 
 	/** Abre a janela de parry. Retorna false em recuperacao de um parry errado. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
@@ -183,7 +227,12 @@ private:
 	double Now() const;
 	float TimeSince(double Time) const;
 	bool IsWindowOpen(double StartTime, float Window) const;
-	void DamagePosture(AChronosEnemyBase& Enemy, float Amount);
+	/** Gasta o custo e ocupa o swing. O golpe no ar tambem conta: o cooldown vale mesmo sem conectar. */
+	bool TryStartSwing(float StaminaCost, float Cooldown);
+	/** Inimigo vivo mais proximo na esfera a frente, ou nulo. */
+	AChronosEnemyBase* FindMeleeTarget() const;
+	/** Retorna true se este dano iniciou o Stagger. */
+	bool DamagePosture(AChronosEnemyBase& Enemy, float Amount);
 	void GainChronos(EChronosGainSource Source) const;
 	void Report(EChronosCombatEvent Event);
 	void ApplyHitstop(float Duration, AChronosEnemyBase* Enemy);
@@ -200,7 +249,7 @@ private:
 	double ParryStartTime = Never;
 	double DodgeStartTime = Never;
 	double ParryReadyTime = Never;
-	double LightAttackReadyTime = Never;
+	double AttackReadyTime = Never;
 	double LastComboHitTime = Never;
 	double LastStaminaSpendTime = Never;
 	double LastEventTime = Never;

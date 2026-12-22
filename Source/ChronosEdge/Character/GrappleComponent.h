@@ -9,6 +9,7 @@ class AChronosEnemyBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGrappleCooldownStarted, float, Duration);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGrappleCooldownEnded);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGrappleFired);
 
 /**
  * Componente de gancho (Grapple) do jogador.
@@ -41,6 +42,10 @@ public:
 	/** Disparado quando a recarga termina. */
 	UPROPERTY(BlueprintAssignable, Category = "Grapple|Cost")
 	FOnGrappleCooldownEnded OnCooldownEnded;
+
+	/** Disparado a cada gancho bem-sucedido, com ou sem recarga configurada. */
+	UPROPERTY(BlueprintAssignable, Category = "Grapple")
+	FOnGrappleFired OnGrappleFired;
 
 	/** Segundos que faltam para o gancho recarregar; 0 = pronto. */
 	UFUNCTION(BlueprintPure, Category = "Grapple|Cost")
