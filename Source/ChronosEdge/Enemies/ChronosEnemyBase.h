@@ -5,7 +5,9 @@
 #include "ChronosEnemyBase.generated.h"
 
 class UChronosEnemyOverheadWidget;
-class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UMeshComponent;
 class UWidgetComponent;
 
 /**
@@ -51,6 +53,14 @@ public:
 
 	/** Trecho final da telegrafia. */
 	bool IsAttackImminent() const;
+
+	/** Cor do corpo no pico do flash. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Feedback")
+	FLinearColor HitFlashColor = FLinearColor::White;
+
+	/** Intensidade do flash, de 1 (golpe recem-levado) a 0 (apagado). */
+	UFUNCTION(BlueprintPure, Category = "Combat|Feedback")
+	float GetHitFlashAmount() const { return HitFlashAmount; }
 
 	/** Duracao do flash ao tomar dano de HP ou de Postura. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Feedback", meta = (ClampMin = "0.0"))
@@ -151,7 +161,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	bool IsAttacking() const { return TelegraphRemaining > 0.0f; }
 
-	/** True enquanto a casca do flash esta visivel. */
+	/** True enquanto o corpo esta piscando. */
 	bool IsHitFlashing() const;
 
 	virtual void PostInitializeComponents() override;
@@ -187,15 +197,13 @@ protected:
 
 	float GetChronosScale() const;
 
-	// Casca em volta do corpo: um overlay na malha animada exigiria um material proprio do projeto.
-	UPROPERTY(VisibleAnywhere, Category = "Combat|Feedback")
-	TObjectPtr<UStaticMeshComponent> HitFlashShell;
-
 private:
 	void StopMoving();
 	void UpdatePull(float ScaledDelta);
 	void EndPull();
 	void StartHitFlash();
+	void StopHitFlash();
+	void SetHitFlashAmount(float Amount);
 	void UpdateFeedback();
 	void UpdateOverhead();
 
@@ -203,7 +211,15 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "UI")
 	TObjectPtr<UWidgetComponent> OverheadComponent;
 
+	// M_ChronosHitFlash, aplicado como overlay: nao mexe nos materiais do corpo.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Feedback")
+	TObjectPtr<UMaterialInterface> HitFlashMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HitFlashInstance;
+
 	double HitFlashEndTime = 0.0;
+	float HitFlashAmount = 0.0f;
 	double HitstopEndTime = 0.0;
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Combat")

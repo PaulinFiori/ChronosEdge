@@ -37,7 +37,6 @@ AChronosEnemyDrone::AChronosEnemyDrone()
 	ProjectileClass = AChronosProjectile::StaticClass();
 
 	GetCapsuleComponent()->InitCapsuleSize(45.0f, 45.0f);
-	HitFlashShell->SetRelativeScale3D(FVector(1.0f, 1.0f, 0.7f));
 	GetOverheadComponent()->SetRelativeLocation(FVector(0.0f, 0.0f, 80.0f));
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();

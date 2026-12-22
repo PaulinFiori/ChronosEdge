@@ -65,6 +65,7 @@ void UChronosFeedbackComponent::PlayCue(EChronosFeedbackCue Cue, FVector Locatio
 		break;
 	case EChronosFeedbackCue::Stagger:
 		PlayShake(StaggerShake);
+		SpawnImpactEffect(ParryEffect, Location);
 		break;
 	case EChronosFeedbackCue::Damaged:
 		PlayShake(DamagedShake);

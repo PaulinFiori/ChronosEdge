@@ -7,7 +7,9 @@
 #include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
+#include "Enemies/ChronosEnemyDrone.h"
 #include "Feedback/ChronosFeedbackComponent.h"
 #include "Tests/ChronosTestWorld.h"
 #include "UI/ChronosHUDWidget.h"
@@ -211,6 +213,37 @@ bool FFeedbackGrappleTest::RunTest(const FString& Parameters)
 
 	Grapple->OnGrappleFired.Broadcast();
 	TestEqual(TEXT("Gancho ouvido"), Player->GetFeedbackComponent()->GetCueCount(EChronosFeedbackCue::Grapple), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHitFlashTimerTest, "ChronosEdge.Feedback.HitFlashAmount", FeedbackTestFlags)
+bool FHitFlashTimerTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	AChronosEnemyDrone* Drone = W.World->SpawnActor<AChronosEnemyDrone>(FVector(150.0f, 0.0f, 0.0f), FRotator::ZeroRotator);
+	Drone->bAutoAttack = false;
+	UStaticMeshComponent* Body = Drone->FindComponentByClass<UStaticMeshComponent>();
+
+	TestEqual(TEXT("Comeca apagado"), Drone->GetHitFlashAmount(), 0.0f);
+	Drone->ApplyDamage(10.0f);
+	TestEqual(TEXT("Cheio no golpe"), Drone->GetHitFlashAmount(), 1.0f);
+	TestNotNull(TEXT("Overlay no corpo"), Body->GetOverlayMaterial());
+	W.Advance(90);
+	TestTrue(TEXT("Apagando"), Drone->GetHitFlashAmount() > 0.0f && Drone->GetHitFlashAmount() < 1.0f);
+
+	// Um novo golpe reinicia o timer.
+	Drone->ApplyDamage(10.0f);
+	TestEqual(TEXT("Reiniciado"), Drone->GetHitFlashAmount(), 1.0f);
+	W.Advance(130);
+	TestEqual(TEXT("Zerado"), Drone->GetHitFlashAmount(), 0.0f);
+	TestNull(TEXT("Overlay removido"), Body->GetOverlayMaterial());
+
+	// Morre no meio do flash: o ator continua caindo, mas nao pode ficar branco.
+	Drone->ApplyDamage(10.0f);
+	W.Advance(30);
+	TestTrue(TEXT("Golpe fatal"), Drone->ApplyDamage(1000.0f));
+	TestEqual(TEXT("Morto apagado"), Drone->GetHitFlashAmount(), 0.0f);
+	TestNull(TEXT("Morto sem overlay"), Body->GetOverlayMaterial());
 	return true;
 }
 

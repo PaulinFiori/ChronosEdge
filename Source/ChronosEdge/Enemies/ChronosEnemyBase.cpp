@@ -4,12 +4,11 @@
 #include "Combat/ChronosCombatComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Enemies/ChronosEnemyAIController.h"
 #include "Engine/World.h"
-#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "AIController.h"
@@ -42,20 +41,9 @@ AChronosEnemyBase::AChronosEnemyBase()
 {
 	Tags.Add(EnemyTag);
 
-	// Assets da engine: a esfera basica (100 cm) com um material translucido sem luz.
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMaterial(
-		TEXT("/Engine/EngineDebugMaterials/DebugMeshMaterial.DebugMeshMaterial"));
-
-	HitFlashShell = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HitFlashShell"));
-	HitFlashShell->SetupAttachment(GetCapsuleComponent());
-	HitFlashShell->SetStaticMesh(SphereMesh.Object);
-	HitFlashShell->SetMaterial(0, FlashMaterial.Object);
-	HitFlashShell->SetRelativeScale3D(FVector(0.9f, 0.9f, 1.9f));
-	HitFlashShell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	HitFlashShell->SetCanEverAffectNavigation(false);
-	HitFlashShell->SetCastShadow(false);
-	HitFlashShell->SetVisibility(false);
+		TEXT("/Game/ChronosEdge/Materials/M_ChronosHitFlash"));
+	HitFlashMaterial = FlashMaterial.Object;
 
 	static ConstructorHelpers::FClassFinder<UChronosEnemyOverheadWidget> OverheadClass(
 		TEXT("/Game/ChronosEdge/UI/WBP_EnemyOverhead"));
@@ -235,7 +223,8 @@ bool AChronosEnemyBase::ApplyDamage(float Damage)
 	// O hitstop do golpe fatal nao pode congelar o que sobrar do inimigo: o Tick morto nao o encerra.
 	HitstopEndTime = 0.0;
 	CustomTimeDilation = GetChronosScale();
-	HitFlashShell->SetVisibility(false);
+	// O Tick morto nao apaga o flash.
+	StopHitFlash();
 	HandleDeath();
 	return true;
 }
@@ -456,21 +445,52 @@ void AChronosEnemyBase::StartHitFlash()
 		return;
 	}
 
-	if (!Cast<UMaterialInstanceDynamic>(HitFlashShell->GetMaterial(0)))
+	if (!HitFlashInstance && HitFlashMaterial)
 	{
-		if (UMaterialInstanceDynamic* Material = HitFlashShell->CreateDynamicMaterialInstance(0))
-		{
-			Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 1.0f, 1.0f, 0.6f));
-		}
+		HitFlashInstance = UMaterialInstanceDynamic::Create(HitFlashMaterial, this);
 	}
 
 	HitFlashEndTime = GetWorld()->GetTimeSeconds() + HitFlashDuration;
-	HitFlashShell->SetVisibility(true);
+	if (HitFlashInstance)
+	{
+		HitFlashInstance->SetVectorParameterValue(TEXT("HitFlashColor"), HitFlashColor);
+		// O widget sobre a cabeca tambem e um UMeshComponent, mas nao faz parte do corpo.
+		for (UMeshComponent* Mesh : TInlineComponentArray<UMeshComponent*>(this))
+		{
+			if (Mesh != OverheadComponent)
+			{
+				Mesh->SetOverlayMaterial(HitFlashInstance);
+			}
+		}
+	}
+	SetHitFlashAmount(1.0f);
+}
+
+void AChronosEnemyBase::StopHitFlash()
+{
+	HitFlashEndTime = 0.0;
+	SetHitFlashAmount(0.0f);
+	for (UMeshComponent* Mesh : TInlineComponentArray<UMeshComponent*>(this))
+	{
+		if (HitFlashInstance && Mesh->GetOverlayMaterial() == HitFlashInstance)
+		{
+			Mesh->SetOverlayMaterial(nullptr);
+		}
+	}
+}
+
+void AChronosEnemyBase::SetHitFlashAmount(float Amount)
+{
+	HitFlashAmount = Amount;
+	if (HitFlashInstance)
+	{
+		HitFlashInstance->SetScalarParameterValue(TEXT("HitFlashAmount"), Amount);
+	}
 }
 
 bool AChronosEnemyBase::IsHitFlashing() const
 {
-	return HitFlashShell->IsVisible();
+	return HitFlashAmount > 0.0f;
 }
 
 void AChronosEnemyBase::UpdateFeedback()
@@ -478,10 +498,17 @@ void AChronosEnemyBase::UpdateFeedback()
 	// Tempo do mundo: flash e hitstop nao esticam com o Chronos.
 	const double Now = GetWorld()->GetTimeSeconds() + TimerTolerance;
 
-	if (HitFlashEndTime > 0.0 && Now >= HitFlashEndTime)
+	if (HitFlashEndTime > 0.0)
 	{
-		HitFlashEndTime = 0.0;
-		HitFlashShell->SetVisibility(false);
+		if (Now >= HitFlashEndTime)
+		{
+			StopHitFlash();
+		}
+		else
+		{
+			// Cheio na primeira metade, depois apaga.
+			SetHitFlashAmount(FMath::Min(1.0f, static_cast<float>(HitFlashEndTime - Now) / (0.5f * HitFlashDuration)));
+		}
 	}
 
 	if (HitstopEndTime > 0.0 && Now >= HitstopEndTime)
