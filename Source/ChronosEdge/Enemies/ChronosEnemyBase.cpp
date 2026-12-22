@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "AIController.h"
+#include "NavigationSystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 
@@ -22,6 +23,11 @@ namespace
 	/** Trecho final da telegrafia desenhado em vermelho. */
 	constexpr float TelegraphWarningTime = 0.2f;
 	constexpr float TimerTolerance = 1.e-4f;
+
+	/** Passo (cm) ao procurar, de volta ate o inimigo, um destino de puxao com NavMesh. */
+	constexpr float PullSearchStep = 50.0f;
+	/** Folga acima do chao, para a capsula nao raspar durante o puxao. */
+	constexpr float PullFloorClearance = 5.0f;
 }
 
 AChronosEnemyBase::AChronosEnemyBase()
@@ -116,6 +122,25 @@ void AChronosEnemyBase::Tick(float DeltaSeconds)
 			StaggerRemaining = 0.0f;
 			CurrentPosture = MaxPosture;
 		}
+		if (!IsInterrupted())
+		{
+			return;
+		}
+	}
+
+	// O puxao anda mesmo durante o Stagger de postura.
+	if (bPulled)
+	{
+		UpdatePull(ScaledDelta);
+		return;
+	}
+	if (PullStunRemaining > 0.0f)
+	{
+		PullStunRemaining = FMath::Max(0.0f, PullStunRemaining - ScaledDelta);
+		return;
+	}
+	if (IsStaggered())
+	{
 		return;
 	}
 
@@ -206,7 +231,7 @@ bool AChronosEnemyBase::ApplyPostureDamage(float Damage)
 
 bool AChronosEnemyBase::StartTestAttack(AActor* Target)
 {
-	if (!IsValid(Target) || IsDead() || IsStaggered() || IsAttacking())
+	if (!IsValid(Target) || IsDead() || IsStaggered() || IsInterrupted() || IsAttacking())
 	{
 		return false;
 	}
@@ -217,6 +242,107 @@ bool AChronosEnemyBase::StartTestAttack(AActor* Target)
 
 	FaceTarget(*Target);
 	return true;
+}
+
+bool AChronosEnemyBase::StartPull(const AActor* Puller, float StopDistance, float Speed, float StunDuration)
+{
+	if (!IsValid(Puller) || IsDead() || Speed <= 0.0f)
+	{
+		return false;
+	}
+
+	FVector Away = (GetActorLocation() - Puller->GetActorLocation()).GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = Puller->GetActorForwardVector();
+	}
+	FVector Destination;
+	if (!FindPullDestination(Puller->GetActorLocation() + Away * StopDistance, Destination))
+	{
+		return false;
+	}
+
+	TelegraphRemaining = 0.0f;
+	StopMoving();
+	FaceTarget(*Puller);
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!bPulled)
+	{
+		bRestoreNoMovement = Movement->MovementMode == MOVE_None;
+	}
+	// Voando: sem gravidade nem chao no caminho, so este componente move o inimigo.
+	Movement->SetMovementMode(MOVE_Flying);
+
+	PullDestination = Destination;
+	PullSpeed = Speed;
+	PullStunRemaining = FMath::Max(0.0f, StunDuration);
+	bPulled = true;
+	return true;
+}
+
+bool AChronosEnemyBase::FindPullDestination(const FVector& Desired, FVector& OutDestination) const
+{
+	const UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (!NavSystem || !NavSystem->GetDefaultNavDataInstance())
+	{
+		OutDestination = FVector(Desired.X, Desired.Y, GetActorLocation().Z);
+		return true;
+	}
+
+	// Ponto sem NavMesh (beirada, abismo): recua em direcao ao inimigo ate achar chao.
+	const FVector Back(GetActorLocation().X - Desired.X, GetActorLocation().Y - Desired.Y, 0.0f);
+	const float Length = Back.Size();
+	const FVector Extent(PullSearchStep, PullSearchStep, 500.0f);
+	for (float Distance = 0.0f; Distance < Length; Distance += PullSearchStep)
+	{
+		FNavLocation Location;
+		if (NavSystem->ProjectPointToNavigation(Desired + Back.GetSafeNormal() * Distance, Location, Extent))
+		{
+			OutDestination = Location.Location
+				+ FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + PullFloorClearance);
+			return true;
+		}
+	}
+	return false;
+}
+
+void AChronosEnemyBase::UpdatePull(float ScaledDelta)
+{
+	const FVector ToDestination = PullDestination - GetActorLocation();
+	const float Step = PullSpeed * ScaledDelta;
+	const bool bArrives = Step >= ToDestination.Size();
+	const FVector Delta = bArrives ? ToDestination : ToDestination.GetSafeNormal() * Step;
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	FHitResult Hit;
+	Movement->SafeMoveUpdatedComponent(Delta, GetActorQuat(), true, Hit);
+	bool bBlocked = false;
+	if (Hit.IsValidBlockingHit())
+	{
+		// Chao e rampa: desliza. Parede ou outro inimigo: para ali.
+		bBlocked = !Movement->IsWalkable(Hit);
+		if (!bBlocked)
+		{
+			// Publico so na classe base.
+			UMovementComponent* Slider = Movement;
+			Slider->SlideAlongSurface(Delta, 1.0f - Hit.Time, Hit.Normal, Hit, true);
+		}
+	}
+
+	if (bArrives || bBlocked)
+	{
+		EndPull();
+	}
+}
+
+void AChronosEnemyBase::EndPull()
+{
+	bPulled = false;
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->StopMovementImmediately();
+	// Falling: a gravidade assenta no chao e volta a andar.
+	Movement->SetMovementMode(bRestoreNoMovement ? MOVE_None : MOVE_Falling);
 }
 
 void AChronosEnemyBase::FaceTarget(const AActor& Target)

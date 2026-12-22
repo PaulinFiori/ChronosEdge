@@ -1,5 +1,6 @@
 #include "Chronos/ChronosComponent.h"
 
+#include "Combat/ChronosCombatComponent.h"
 #include "Chronos/ChronosTimeSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -36,6 +37,12 @@ void UChronosComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 
 bool UChronosComponent::TryActivate()
 {
+	const UChronosCombatComponent* Combat = GetOwner() ? GetOwner()->FindComponentByClass<UChronosCombatComponent>() : nullptr;
+	if (Combat && Combat->IsDead())
+	{
+		return false;
+	}
+
 	if (bIsChronosActive || CurrentChronos <= 0.0f || CurrentChronos < ActivationThreshold - ChronosTolerance)
 	{
 		return false;

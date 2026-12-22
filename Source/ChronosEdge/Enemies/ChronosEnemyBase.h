@@ -71,6 +71,20 @@ public:
 	bool bDetectionLineOfSight = false;
 
 	/**
+	 * Puxa o inimigo ate StopDistance de Puller: cancela o ataque, anda ate um ponto no NavMesh parando
+	 * em paredes, e fica StunDuration parado ao chegar. Tempos na escala do inimigo (Chronos).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool StartPull(const AActor* Puller, float StopDistance, float Speed, float StunDuration);
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsBeingPulled() const { return bPulled; }
+
+	/** True durante o puxao e a pausa depois dele: nao ataca nem anda. */
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsInterrupted() const { return bPulled || PullStunRemaining > 0.0f; }
+
+	/**
 	 * Para onde o inimigo quer andar ao enfrentar Target. Retorna false para ficar parado.
 	 * O corpo a corpo avanca ate o alcance do ataque.
 	 */
@@ -124,6 +138,9 @@ protected:
 
 private:
 	void StopMoving();
+	bool FindPullDestination(const FVector& Desired, FVector& OutDestination) const;
+	void UpdatePull(float ScaledDelta);
+	void EndPull();
 	void StartHitFlash();
 	void UpdateFeedback();
 	float GetChronosScale() const;
@@ -145,4 +162,10 @@ private:
 	float TelegraphRemaining = 0.0f;
 	float AttackCooldownRemaining = 0.0f;
 	TWeakObjectPtr<AActor> AttackTarget;
+
+	FVector PullDestination = FVector::ZeroVector;
+	float PullSpeed = 0.0f;
+	float PullStunRemaining = 0.0f;
+	bool bPulled = false;
+	bool bRestoreNoMovement = false;
 };

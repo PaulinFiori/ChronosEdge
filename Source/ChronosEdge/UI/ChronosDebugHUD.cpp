@@ -1,5 +1,6 @@
 #include "UI/ChronosDebugHUD.h"
 
+#include "Character/ChronosLockOnComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
@@ -12,6 +13,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
+#include "Misc/ScopeExit.h"
 
 namespace
 {
@@ -40,7 +42,14 @@ void AChronosDebugHUD::DrawHUD()
 	Super::DrawHUD();
 
 	DrawEnemyBars();
+	DrawLockOnMarker();
 	DrawFloatingTexts();
+	// Por ultimo na tela, mesmo se o pawn nao tiver as barras abaixo.
+	ON_SCOPE_EXIT
+	{
+		DrawDeathOverlay();
+		DrawPauseOverlay();
+	};
 
 	const APawn* Pawn = GetOwningPawn();
 	const UChronosComponent* Chronos = Pawn ? Pawn->FindComponentByClass<UChronosComponent>() : nullptr;
@@ -116,6 +125,86 @@ void AChronosDebugHUD::DrawHUD()
 	}
 }
 
+bool AChronosDebugHUD::IsScreenSpanBlocked(float Left, float Right, float ScreenY, const FVector& Anchor,
+	const AActor* Enemy) const
+{
+	for (const float ScreenX : { Left, (Left + Right) * 0.5f, Right })
+	{
+		FVector RayOrigin, RayDirection;
+		Deproject(ScreenX, ScreenY, RayOrigin, RayDirection);
+		const FVector Point = RayOrigin + RayDirection * FVector::Dist(RayOrigin, Anchor);
+		if (IsViewBlocked(*GetWorld(), RayOrigin, Point, Enemy, Cast<ACharacter>(GetOwningPawn())))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AChronosDebugHUD::DrawLockOnMarker()
+{
+	const APawn* Pawn = GetOwningPawn();
+	const UChronosLockOnComponent* LockOn = Pawn ? Pawn->FindComponentByClass<UChronosLockOnComponent>() : nullptr;
+	const AChronosEnemyBase* Enemy = LockOn ? LockOn->GetTarget() : nullptr;
+	if (!Enemy || !Enemy->WasRecentlyRendered(0.2f))
+	{
+		return;
+	}
+
+	const FVector Anchor = Enemy->GetActorLocation() + FVector(0.0f, 0.0f, EnemyBarHeightOffset);
+	const FVector Screen = Project(Anchor);
+	if (Screen.Z <= 0.0f)
+	{
+		return;
+	}
+
+	// Losango acima da barra de vida (e do aviso de STAGGER).
+	constexpr float Size = 9.0f;
+	const float X = Screen.X;
+	const float Y = Screen.Y - 32.0f;
+	if (IsScreenSpanBlocked(X - Size, X + Size, Y, Anchor, Enemy))
+	{
+		return;
+	}
+
+	const FLinearColor Color(0.1f, 0.95f, 1.0f);
+	DrawLine(X, Y - Size, X + Size, Y, Color, 3.0f);
+	DrawLine(X + Size, Y, X, Y + Size, Color, 3.0f);
+	DrawLine(X, Y + Size, X - Size, Y, Color, 3.0f);
+	DrawLine(X - Size, Y, X, Y - Size, Color, 3.0f);
+}
+
+void AChronosDebugHUD::DrawPauseOverlay()
+{
+	if (GetWorld()->IsPaused())
+	{
+		DrawCenteredOverlay(TEXT("PAUSADO - [ESC] Retomar  (ou P)"), FLinearColor(0.0f, 0.0f, 0.0f, 0.55f));
+	}
+}
+
+void AChronosDebugHUD::DrawDeathOverlay()
+{
+	const APawn* Pawn = GetOwningPawn();
+	const UChronosCombatComponent* Combat = Pawn ? Pawn->FindComponentByClass<UChronosCombatComponent>() : nullptr;
+	// Pausado, so o aviso de pausa: os dois textos ficariam um sobre o outro.
+	if (Combat && Combat->IsDead() && !GetWorld()->IsPaused())
+	{
+		DrawCenteredOverlay(TEXT("VOCE MORREU - [R] Reiniciar Arena"), FLinearColor(0.25f, 0.0f, 0.0f, 0.55f));
+	}
+}
+
+void AChronosDebugHUD::DrawCenteredOverlay(const FString& Text, const FLinearColor& Shade)
+{
+	UFont* Font = GEngine->GetLargeFont();
+	constexpr float Scale = 1.5f;
+	float Width = 0.0f;
+	float Height = 0.0f;
+	GetTextSize(Text, Width, Height, Font, Scale);
+
+	DrawRect(Shade, 0.0f, 0.0f, Canvas->ClipX, Canvas->ClipY);
+	DrawText(Text, FLinearColor::White, (Canvas->ClipX - Width) * 0.5f, (Canvas->ClipY - Height) * 0.5f, Font, Scale);
+}
+
 void AChronosDebugHUD::DrawEnemyBars()
 {
 	constexpr float Width = 90.0f;
@@ -143,19 +232,7 @@ void AChronosDebugHUD::DrawEnemyBars()
 		const float Y = Screen.Y;
 
 		// Testa o centro e as duas pontas da barra, para ela nao cobrir o jogador pela metade.
-		bool bBlocked = false;
-		for (const float ScreenX : { X, static_cast<float>(Screen.X), X + Width })
-		{
-			FVector RayOrigin, RayDirection;
-			Deproject(ScreenX, Y + HealthHeight, RayOrigin, RayDirection);
-			const FVector Point = RayOrigin + RayDirection * FVector::Dist(RayOrigin, Anchor);
-			if (IsViewBlocked(*GetWorld(), RayOrigin, Point, Enemy, Cast<ACharacter>(GetOwningPawn())))
-			{
-				bBlocked = true;
-				break;
-			}
-		}
-		if (bBlocked)
+		if (IsScreenSpanBlocked(X, X + Width, Y + HealthHeight, Anchor, Enemy))
 		{
 			continue;
 		}

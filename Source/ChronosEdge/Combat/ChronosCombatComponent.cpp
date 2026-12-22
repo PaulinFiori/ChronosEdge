@@ -51,7 +51,7 @@ bool UChronosCombatComponent::LightAttack()
 {
 	const AActor* Owner = GetOwner();
 	// O golpe no ar tambem ocupa o swing: o cooldown vale mesmo sem conectar.
-	if (!Owner || Now() < LightAttackReadyTime - TimeTolerance || !TrySpendStamina(LightAttackStaminaCost))
+	if (!Owner || bIsDead || Now() < LightAttackReadyTime - TimeTolerance || !TrySpendStamina(LightAttackStaminaCost))
 	{
 		return false;
 	}
@@ -81,7 +81,7 @@ bool UChronosCombatComponent::LightAttack()
 
 bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 {
-	if (!IsValid(Target) || Target->IsDead())
+	if (bIsDead || !IsValid(Target) || Target->IsDead())
 	{
 		return false;
 	}
@@ -109,7 +109,7 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 
 bool UChronosCombatComponent::StartParry()
 {
-	if (Now() < ParryReadyTime - TimeTolerance)
+	if (bIsDead || Now() < ParryReadyTime - TimeTolerance)
 	{
 		return false;
 	}
@@ -121,6 +121,11 @@ bool UChronosCombatComponent::StartParry()
 
 bool UChronosCombatComponent::Dodge()
 {
+	if (bIsDead)
+	{
+		return false;
+	}
+
 	const ACharacter* Character = Cast<ACharacter>(GetOwner());
 	const bool bInAir = Character && Character->GetCharacterMovement()->IsFalling();
 
@@ -146,6 +151,11 @@ bool UChronosCombatComponent::Dodge()
 
 EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnemyBase* Attacker, bool bCanBeParried)
 {
+	if (bIsDead)
+	{
+		return EChronosHitResult::Ignored;
+	}
+
 	if (bCanBeParried && IsWindowOpen(ParryStartTime, bUseWindowAssist ? AssistParryWindow : ParryWindow))
 	{
 		ParryReadyTime = Never;
@@ -169,6 +179,11 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 
 	CurrentHealth = FMath::Max(0.0f, CurrentHealth - FMath::Max(0.0f, Damage));
 	Report(EChronosCombatEvent::Damaged);
+	if (CurrentHealth <= 0.0f)
+	{
+		bIsDead = true;
+		OnPlayerDied.Broadcast();
+	}
 	return EChronosHitResult::Damaged;
 }
 

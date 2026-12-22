@@ -13,7 +13,9 @@ enum class EChronosHitResult : uint8
 {
 	Damaged,
 	Parried,
-	PerfectDodged
+	PerfectDodged,
+	/** O jogador ja estava morto: o golpe nao faz nada. */
+	Ignored
 };
 
 /** Ultimo evento de combate do jogador, para HUD, VFX e audio. */
@@ -30,6 +32,7 @@ enum class EChronosCombatEvent : uint8
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnChronosCombatEvent, EChronosCombatEvent, Event);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPlayerDied);
 
 /**
  * Combate do jogador: HP, stamina, janelas de timing e golpe leve (GDD v2.2, secoes 4.1 e 5).
@@ -123,6 +126,13 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
 	FOnChronosCombatEvent OnCombatEvent;
 
+	/** Disparado uma vez, quando o HP chega a 0. */
+	UPROPERTY(BlueprintAssignable, Category = "Combat")
+	FOnPlayerDied OnPlayerDied;
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsDead() const { return bIsDead; }
+
 	/** Golpe leve: esfera curta a frente, atinge o inimigo mais proximo. Retorna true se conectou; ignorado durante o LightAttackCooldown. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool LightAttack();
@@ -196,4 +206,7 @@ private:
 	bool bInHitstop = false;
 	EChronosCombatEvent LastEvent = EChronosCombatEvent::None;
 	bool bAirDashAvailable = true;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Combat")
+	bool bIsDead = false;
 };

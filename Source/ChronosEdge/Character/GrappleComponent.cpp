@@ -1,12 +1,15 @@
 #include "Character/GrappleComponent.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Character/ChronosLockOnComponent.h"
 #include "CollisionQueryParams.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Enemies/ChronosEnemyBase.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -16,57 +19,96 @@ namespace
 {
 	const FName GrapplePointTag(TEXT("GrapplePoint"));
 	constexpr float DebugDrawDuration = 2.0f;
+	/** Menos que isto (cm) alem da distancia de parada nao vale um puxao. */
+	constexpr float PullMinimumTravel = 10.0f;
 }
 
 UGrappleComponent::UGrappleComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+	GrapplePointClass = FSoftObjectPath(TEXT("/Game/Blueprints/BP_GrapplePoint.BP_GrapplePoint_C"));
+}
+
+bool UGrappleComponent::GetView(FVector& OutLocation, FVector& OutForward) const
+{
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APlayerController* PlayerController = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+	const APlayerCameraManager* CameraManager = PlayerController ? PlayerController->PlayerCameraManager.Get() : nullptr;
+	if (!CameraManager && GetWorld())
+	{
+		CameraManager = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
+	}
+	if (!CameraManager)
+	{
+		return false;
+	}
+
+	OutLocation = CameraManager->GetCameraLocation();
+	OutForward = CameraManager->GetCameraRotation().Vector();
+	return true;
+}
+
+bool UGrappleComponent::HasLineOfSight(const FVector& From, const AActor& Target) const
+{
+	if (!bRequireLineOfSight)
+	{
+		return true;
+	}
+
+	UWorld* World = GetWorld();
+	FHitResult HitResult;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(GrappleLineOfSight), false, GetOwner());
+	const bool bHit = World->LineTraceSingleByChannel(
+		HitResult, From, Target.GetActorLocation(), ECC_Visibility, QueryParams);
+	if (!bHit || HitResult.GetActor() == &Target)
+	{
+		return true;
+	}
+
+	if (bDrawDebug)
+	{
+		DrawDebugLine(World, From, HitResult.ImpactPoint, FColor::Red, false, DebugDrawDuration, 0, 1.5f);
+		DrawDebugSphere(World, HitResult.ImpactPoint, 16.0f, 8, FColor::Red, false, DebugDrawDuration, 0, 1.5f);
+	}
+	return false;
+}
+
+float UGrappleComponent::GetAimDot(const AActor& Target) const
+{
+	FVector ViewLocation, ViewForward;
+	if (!GetView(ViewLocation, ViewForward))
+	{
+		return -1.0f;
+	}
+	return FVector::DotProduct(ViewForward, (Target.GetActorLocation() - ViewLocation).GetSafeNormal());
 }
 
 AActor* UGrappleComponent::FindBestGrappleTarget() const
 {
 	AActor* Owner = GetOwner();
-	if (!Owner)
-	{
-		return nullptr;
-	}
-
 	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return nullptr;
-	}
-
-	APlayerCameraManager* CameraManager = nullptr;
-	if (const APawn* OwnerPawn = Cast<APawn>(Owner))
-	{
-		if (APlayerController* PlayerController = Cast<APlayerController>(OwnerPawn->GetController()))
-		{
-			CameraManager = PlayerController->PlayerCameraManager;
-		}
-	}
-	if (!CameraManager)
-	{
-		CameraManager = UGameplayStatics::GetPlayerCameraManager(World, 0);
-	}
-	if (!CameraManager)
+	FVector CameraLocation, CameraForward;
+	if (!Owner || !World || !GetView(CameraLocation, CameraForward))
 	{
 		return nullptr;
 	}
 
 	TArray<AActor*> CandidateActors;
 	UGameplayStatics::GetAllActorsWithTag(World, GrapplePointTag, CandidateActors);
-	if (CandidateActors.IsEmpty())
+	// Sem carga sincrona: se ha um ponto desta classe no nivel, ela ja esta carregada.
+	if (UClass* PointClass = GrapplePointClass.Get())
 	{
-		return nullptr;
+		for (TActorIterator<AActor> It(World, PointClass); It; ++It)
+		{
+			CandidateActors.AddUnique(*It);
+		}
 	}
 
 	const FVector OwnerLocation = Owner->GetActorLocation();
-	const FVector CameraLocation = CameraManager->GetCameraLocation();
-	const FVector CameraForward = CameraManager->GetCameraRotation().Vector();
-
 	const float GrappleRangeSq = FMath::Square(FMath::Max(0.0f, GrappleRange));
-	const float ClampedMaxAngle = FMath::Clamp(MaxAimAngleDegrees, 0.0f, 180.0f);
+	const UChronosLockOnComponent* LockOn = Owner->FindComponentByClass<UChronosLockOnComponent>();
+	const float ClampedMaxAngle = FMath::Clamp(
+		LockOn && LockOn->IsLockedOn() ? LockOnAimAngleDegrees : MaxAimAngleDegrees, 0.0f, 180.0f);
 	const float MinAimDot = FMath::Cos(FMath::DegreesToRadians(ClampedMaxAngle));
 
 	AActor* BestTarget = nullptr;
@@ -74,51 +116,16 @@ AActor* UGrappleComponent::FindBestGrappleTarget() const
 
 	for (AActor* Candidate : CandidateActors)
 	{
-		if (!IsValid(Candidate) || Candidate == Owner)
+		if (!IsValid(Candidate) || Candidate == Owner
+			|| FVector::DistSquared(OwnerLocation, Candidate->GetActorLocation()) > GrappleRangeSq)
 		{
 			continue;
 		}
 
-		const FVector TargetLocation = Candidate->GetActorLocation();
-		if (FVector::DistSquared(OwnerLocation, TargetLocation) > GrappleRangeSq)
+		const float AimDot = GetAimDot(*Candidate);
+		if (AimDot < MinAimDot || AimDot <= BestAimDot || !HasLineOfSight(CameraLocation, *Candidate))
 		{
 			continue;
-		}
-
-		const FVector ToTargetDir = (TargetLocation - CameraLocation).GetSafeNormal();
-		if (ToTargetDir.IsNearlyZero())
-		{
-			continue;
-		}
-
-		const float AimDot = FVector::DotProduct(CameraForward, ToTargetDir);
-		if (AimDot < MinAimDot || AimDot <= BestAimDot)
-		{
-			continue;
-		}
-
-		if (bRequireLineOfSight)
-		{
-			FHitResult HitResult;
-			FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(GrappleLineOfSight), false, Owner);
-
-			const bool bHit = World->LineTraceSingleByChannel(
-				HitResult,
-				CameraLocation,
-				TargetLocation,
-				ECC_Visibility,
-				QueryParams
-			);
-
-			if (bHit && HitResult.GetActor() != Candidate)
-			{
-				if (bDrawDebug)
-				{
-					DrawDebugLine(World, CameraLocation, HitResult.ImpactPoint, FColor::Red, false, DebugDrawDuration, 0, 1.5f);
-					DrawDebugSphere(World, HitResult.ImpactPoint, 16.0f, 8, FColor::Red, false, DebugDrawDuration, 0, 1.5f);
-				}
-				continue;
-			}
 		}
 
 		BestAimDot = AimDot;
@@ -128,9 +135,50 @@ AActor* UGrappleComponent::FindBestGrappleTarget() const
 	return BestTarget;
 }
 
+AChronosEnemyBase* UGrappleComponent::FindEnemyPullTarget() const
+{
+	const AActor* Owner = GetOwner();
+	FVector CameraLocation, CameraForward;
+	if (!Owner || !GetWorld() || !GetView(CameraLocation, CameraForward))
+	{
+		return nullptr;
+	}
+
+	const FVector OwnerLocation = Owner->GetActorLocation();
+	auto CanPull = [&](const AChronosEnemyBase& Enemy)
+	{
+		return !Enemy.IsDead()
+			&& FVector::DistSquared(OwnerLocation, Enemy.GetActorLocation()) <= FMath::Square(GrappleRange)
+			&& FVector::Dist2D(OwnerLocation, Enemy.GetActorLocation()) > EnemyPullStopDistance + PullMinimumTravel
+			&& HasLineOfSight(CameraLocation, Enemy);
+	};
+
+	const UChronosLockOnComponent* LockOn = Owner->FindComponentByClass<UChronosLockOnComponent>();
+	if (AChronosEnemyBase* Locked = LockOn ? LockOn->GetTarget() : nullptr)
+	{
+		return CanPull(*Locked) ? Locked : nullptr;
+	}
+
+	const float MinAimDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MaxAimAngleDegrees, 0.0f, 180.0f)));
+	AChronosEnemyBase* BestEnemy = nullptr;
+	float BestAimDot = -2.0f;
+
+	for (TActorIterator<AChronosEnemyBase> It(GetWorld()); It; ++It)
+	{
+		const float AimDot = GetAimDot(**It);
+		if (AimDot >= MinAimDot && AimDot > BestAimDot && CanPull(**It))
+		{
+			BestAimDot = AimDot;
+			BestEnemy = *It;
+		}
+	}
+
+	return BestEnemy;
+}
+
 bool UGrappleComponent::TryGrapple()
 {
-	// TODO (Vertical Slice): StaminaCost, GrappleCooldown e tag "Enemy"
+	// TODO (Vertical Slice): StaminaCost e GrappleCooldown
 
 	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
 	if (!OwnerCharacter)
@@ -138,15 +186,28 @@ bool UGrappleComponent::TryGrapple()
 		return false;
 	}
 
-	AActor* BestTarget = FindBestGrappleTarget();
-	if (!BestTarget)
+	UChronosCombatComponent* Combat = OwnerCharacter->FindComponentByClass<UChronosCombatComponent>();
+	if (Combat && Combat->IsDead())
+	{
+		return false;
+	}
+
+	AChronosEnemyBase* Enemy = FindEnemyPullTarget();
+	AActor* Point = FindBestGrappleTarget();
+	const UChronosLockOnComponent* LockOn = OwnerCharacter->FindComponentByClass<UChronosLockOnComponent>();
+	if (Enemy && Point && !(LockOn && LockOn->GetTarget() == Enemy) && GetAimDot(*Point) >= GetAimDot(*Enemy))
+	{
+		Enemy = nullptr;
+	}
+
+	AActor* Target = Enemy ? Enemy : Point;
+	if (!Target)
 	{
 		return false;
 	}
 
 	const FVector OwnerLocation = OwnerCharacter->GetActorLocation();
-	const FVector TargetLocation = BestTarget->GetActorLocation();
-	const FVector Direction = (TargetLocation - OwnerLocation).GetSafeNormal();
+	const FVector TargetLocation = Target->GetActorLocation();
 
 	if (bDrawDebug)
 	{
@@ -157,12 +218,21 @@ bool UGrappleComponent::TryGrapple()
 		}
 	}
 
-	FVector LaunchVelocity = Direction * LaunchSpeed;
-	LaunchVelocity.Z += VerticalBoost;
+	if (Enemy)
+	{
+		if (!Enemy->StartPull(OwnerCharacter, EnemyPullStopDistance, EnemyPullSpeed, EnemyPullStunDuration))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		FVector LaunchVelocity = (TargetLocation - OwnerLocation).GetSafeNormal() * LaunchSpeed;
+		LaunchVelocity.Z += VerticalBoost;
+		OwnerCharacter->LaunchCharacter(LaunchVelocity, true, true);
+	}
 
-	OwnerCharacter->LaunchCharacter(LaunchVelocity, true, true);
-
-	if (UChronosCombatComponent* Combat = OwnerCharacter->FindComponentByClass<UChronosCombatComponent>())
+	if (Combat)
 	{
 		Combat->ResetAirDash();
 	}

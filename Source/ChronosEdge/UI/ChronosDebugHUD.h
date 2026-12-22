@@ -5,7 +5,7 @@
 #include "ChronosDebugHUD.generated.h"
 
 /**
- * HUD de teste: desenha Chronos, stamina, HP e avisos de combate do pawn controlado, barras dos inimigos e textos flutuantes direto no Canvas.
+ * HUD de teste: desenha a pausa, a tela de morte, o marcador de lock-on, Chronos, stamina, HP e avisos de combate do pawn controlado, barras dos inimigos e textos flutuantes direto no Canvas.
  * Somente leitura dos componentes; sera substituida pela HUD em UMG.
  */
 UCLASS()
@@ -25,5 +25,12 @@ public:
 
 private:
 	void DrawEnemyBars();
+	void DrawLockOnMarker();
+	void DrawPauseOverlay();
+	void DrawDeathOverlay();
+	/** Escurece a tela e escreve Text no centro. */
+	void DrawCenteredOverlay(const FString& Text, const FLinearColor& Shade);
+	/** True se algum dos pontos da linha de tela esta tapado, medido na profundidade de Anchor. */
+	bool IsScreenSpanBlocked(float Left, float Right, float ScreenY, const FVector& Anchor, const AActor* Enemy) const;
 	void DrawFloatingTexts();
 };

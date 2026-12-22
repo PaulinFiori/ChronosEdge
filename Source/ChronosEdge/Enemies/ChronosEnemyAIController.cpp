@@ -39,7 +39,7 @@ void AChronosEnemyAIController::Tick(float DeltaTime)
 
 	// Patrulha e perseguicao esperam enquanto o inimigo ataca ou esta atordoado.
 	AChronosEnemyBase* Enemy = Cast<AChronosEnemyBase>(GetPawn());
-	if (Enemy && (Enemy->IsAttacking() || Enemy->IsStaggered()))
+	if (Enemy && (Enemy->IsAttacking() || Enemy->IsStaggered() || Enemy->IsInterrupted()))
 	{
 		return;
 	}
