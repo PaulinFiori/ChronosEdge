@@ -17,7 +17,7 @@
 namespace
 {
 	/** Folga acima do PreferredRange para nao ficar ajustando a cada passo do jogador. */
-	constexpr float RangeSlack = 50.0f;
+	constexpr float DroneRangeSlack = 50.0f;
 
 	/** Quanto abaixo do Drone ainda se procura chao, em cm. */
 	constexpr float GroundSearchDepth = 3000.0f;
@@ -120,11 +120,11 @@ void AChronosEnemyDrone::UpdateLocomotion(float ScaledDelta)
 		{
 			bIsRetreating = true;
 		}
-		else if (Distance >= PreferredRange - RangeSlack)
+		else if (Distance >= PreferredRange - DroneRangeSlack)
 		{
 			bIsRetreating = false;
 		}
-		if (bIsRetreating || Distance > PreferredRange + RangeSlack)
+		if (bIsRetreating || Distance > PreferredRange + DroneRangeSlack)
 		{
 			FVector Away = FromPlayer.GetSafeNormal2D();
 			if (Away.IsNearlyZero())

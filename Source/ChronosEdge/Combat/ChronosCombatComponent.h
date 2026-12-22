@@ -84,6 +84,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Windows", meta = (ClampMin = "0.0"))
 	float ComboWindow = 0.300f;
 
+	/**
+	 * Comprimento do dash da esquiva (chao e ar), em cm. O GDD nao define: valor de game feel.
+	 * A velocidade e DashDistance / DashDuration. 0 desliga o deslocamento.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Dash", meta = (ClampMin = "0.0"))
+	float DashDistance = 400.0f;
+
+	/** Duracao do dash, em segundos do jogador (o CustomTimeDilation dele estica o dash). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Dash", meta = (ClampMin = "0.01"))
+	float DashDuration = 0.2f;
+
 	/** Recuperacao de um parry errado, contada do aperto. O parry perfeito a zera. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Windows", meta = (ClampMin = "0.0"))
 	float ParryCooldown = 0.45f;
@@ -189,9 +200,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool StartParry();
 
-	/** No chao: esquiva com janela perfeita. No ar: dash aereo, 1 por salto. */
+	/**
+	 * No chao: esquiva com janela perfeita. No ar: dash aereo, 1 por salto.
+	 * Os dois deslocam na direcao do input; sem input, para longe do alvo travado ou para a frente.
+	 * Uma esquiva nova substitui o dash em andamento (os impulsos nao somam).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool Dodge();
+
+	/** Cancela o dash em andamento (morte, gancho). */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	void StopDash();
+
+	/**
+	 * Enquanto a janela de Esquiva Perfeita esta aberta, devolve de onde a esquiva saiu:
+	 * golpes que acertariam esse ponto ainda contam, mesmo que o dash ja tenha tirado o jogador dali.
+	 */
+	bool GetDodgeAfterimage(FVector& OutLocation) const;
 
 	/** Resolve um golpe de inimigo contra o jogador. Projeteis passam bCanBeParried = false. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
@@ -227,6 +252,9 @@ private:
 	double Now() const;
 	float TimeSince(double Time) const;
 	bool IsWindowOpen(double StartTime, float Window) const;
+	float GetDodgeWindowSeconds() const { return bUseWindowAssist ? AssistDodgeWindow : DodgeWindow; }
+	FVector GetDashDirection() const;
+	void StartDash(bool bInAir);
 	/** Gasta o custo e ocupa o swing. O golpe no ar tambem conta: o cooldown vale mesmo sem conectar. */
 	bool TryStartSwing(float StaminaCost, float Cooldown);
 	/** Inimigo vivo mais proximo na esfera a frente, ou nulo. */
@@ -255,6 +283,7 @@ private:
 	double LastEventTime = Never;
 	double LastStaggerTime = Never;
 	double HitstopEndTime = Never;
+	FVector DodgeOrigin = FVector::ZeroVector;
 	bool bInHitstop = false;
 	EChronosCombatEvent LastEvent = EChronosCombatEvent::None;
 	bool bAirDashAvailable = true;

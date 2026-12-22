@@ -254,6 +254,11 @@ bool UGrappleComponent::TryGrapple()
 	{
 		FVector LaunchVelocity = (TargetLocation - OwnerLocation).GetSafeNormal() * LaunchSpeed;
 		LaunchVelocity.Z += VerticalBoost;
+		// O dash sobrescreve a velocidade: sem cancelar, ele engoliria o lancamento.
+		if (Combat)
+		{
+			Combat->StopDash();
+		}
 		OwnerCharacter->LaunchCharacter(LaunchVelocity, true, true);
 	}
 

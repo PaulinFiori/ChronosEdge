@@ -1,5 +1,6 @@
 #include "Combat/ChronosCombatComponent.h"
 
+#include "Character/ChronosLockOnComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
 #include "CollisionQueryParams.h"
@@ -9,11 +10,14 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 
 namespace
 {
 	/** Folga para o erro de ponto flutuante do relogio do mundo. */
 	constexpr double TimeTolerance = 1.e-4;
+
+	const FName DashSourceName(TEXT("ChronosDash"));
 }
 
 UChronosCombatComponent::UChronosCombatComponent()
@@ -194,6 +198,7 @@ bool UChronosCombatComponent::Dodge()
 			return false;
 		}
 		bAirDashAvailable = false;
+		StartDash(true);
 		return true;
 	}
 
@@ -203,6 +208,85 @@ bool UChronosCombatComponent::Dodge()
 	}
 	DodgeStartTime = Now();
 	ParryStartTime = Never;
+	DodgeOrigin = GetOwner()->GetActorLocation();
+	StartDash(false);
+	return true;
+}
+
+FVector UChronosCombatComponent::GetDashDirection() const
+{
+	const AActor* Owner = GetOwner();
+	if (const APawn* Pawn = Cast<APawn>(Owner))
+	{
+		// O input deste frame pode ainda nao ter sido consumido pelo movimento.
+		FVector Input = Pawn->GetPendingMovementInputVector();
+		if (Input.IsNearlyZero())
+		{
+			Input = Pawn->GetLastMovementInputVector();
+		}
+		if (!Input.GetSafeNormal2D().IsZero())
+		{
+			return Input.GetSafeNormal2D();
+		}
+	}
+
+	const UChronosLockOnComponent* LockOn = Owner->FindComponentByClass<UChronosLockOnComponent>();
+	if (const AChronosEnemyBase* Target = LockOn ? LockOn->GetTarget() : nullptr)
+	{
+		const FVector Away = (Owner->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+		if (!Away.IsZero())
+		{
+			return Away;
+		}
+	}
+	return Owner->GetActorForwardVector().GetSafeNormal2D();
+}
+
+void UChronosCombatComponent::StartDash(bool bInAir)
+{
+	StopDash();
+
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character || DashDistance <= 0.0f || DashDuration <= 0.0f)
+	{
+		return;
+	}
+
+	// Root motion: o CharacterMovement cuida de colisao, pausa e CustomTimeDilation.
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const TSharedPtr<FRootMotionSource_ConstantForce> Dash = MakeShared<FRootMotionSource_ConstantForce>();
+	Dash->InstanceName = DashSourceName;
+	Dash->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Dash->Priority = 500;
+	Dash->Force = GetDashDirection() * (DashDistance / DashDuration);
+	Dash->Duration = DashDuration;
+	// Sem isto o personagem sairia do dash deslizando na velocidade dele.
+	Dash->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
+	Dash->FinishVelocityParams.ClampVelocity = Movement->MaxWalkSpeed;
+	if (!bInAir)
+	{
+		// No chao, a gravidade e o pulo continuam valendo (cair de uma borda, pular no meio).
+		// No ar o dash e reto.
+		Dash->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+	}
+	Movement->ApplyRootMotionSource(Dash);
+}
+
+void UChronosCombatComponent::StopDash()
+{
+	if (const ACharacter* Character = Cast<ACharacter>(GetOwner()))
+	{
+		Character->GetCharacterMovement()->RemoveRootMotionSource(DashSourceName);
+	}
+}
+
+bool UChronosCombatComponent::GetDodgeAfterimage(FVector& OutLocation) const
+{
+	if (bIsDead || !IsWindowOpen(DodgeStartTime, GetDodgeWindowSeconds()))
+	{
+		return false;
+	}
+	OutLocation = DodgeOrigin;
 	return true;
 }
 
@@ -234,7 +318,7 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 		return EChronosHitResult::Parried;
 	}
 
-	if (IsWindowOpen(DodgeStartTime, bUseWindowAssist ? AssistDodgeWindow : DodgeWindow))
+	if (IsWindowOpen(DodgeStartTime, GetDodgeWindowSeconds()))
 	{
 		Report(EChronosCombatEvent::PerfectDodge);
 		GainChronos(EChronosGainSource::PerfectDodge);
@@ -248,6 +332,7 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 	if (CurrentHealth <= 0.0f)
 	{
 		bIsDead = true;
+		StopDash();
 		OnPlayerDied.Broadcast();
 	}
 	return EChronosHitResult::Damaged;

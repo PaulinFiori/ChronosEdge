@@ -416,12 +416,16 @@ void AChronosEnemyBase::StopMoving()
 
 void AChronosEnemyBase::ResolveAttack(AActor* Target)
 {
-	if (!Target || FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > AttackRange)
+	UChronosCombatComponent* Combat = Target ? Target->FindComponentByClass<UChronosCombatComponent>() : nullptr;
+	if (!Combat)
 	{
-		return; // o alvo saiu do alcance durante a telegrafia
+		return;
 	}
 
-	if (UChronosCombatComponent* Combat = Target->FindComponentByClass<UChronosCombatComponent>())
+	FVector Afterimage;
+	const bool bInRange = FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackRange
+		|| (Combat->GetDodgeAfterimage(Afterimage) && FVector::Dist(GetActorLocation(), Afterimage) <= AttackRange);
+	if (bInRange) // fora disso, o alvo saiu do alcance durante a telegrafia
 	{
 		Combat->ReceiveHit(AttackDamage, this);
 	}

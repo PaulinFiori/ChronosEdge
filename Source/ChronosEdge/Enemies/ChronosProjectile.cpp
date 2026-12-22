@@ -10,6 +10,9 @@
 #include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "Components/CapsuleComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -96,6 +99,24 @@ void AChronosProjectile::Tick(float DeltaSeconds)
 
 	const FVector Start = GetActorLocation();
 	const FVector End = Start + GetActorForwardVector() * Speed * DeltaSeconds;
+
+	// O dash pode ter tirado o jogador da linha: passar pela origem da esquiva ainda conta.
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	ACharacter* Player = PlayerController ? PlayerController->GetPawn<ACharacter>() : nullptr;
+	UChronosCombatComponent* PlayerCombat = Player ? Player->FindComponentByClass<UChronosCombatComponent>() : nullptr;
+	FVector Afterimage;
+	if (PlayerCombat && DodgedBy.Get() != Player && PlayerCombat->GetDodgeAfterimage(Afterimage))
+	{
+		const FVector Offset = FMath::ClosestPointOnSegment(Afterimage, Start, End) - Afterimage;
+		const float Radius = Collision->GetScaledSphereRadius();
+		const UCapsuleComponent* Capsule = Player->GetCapsuleComponent();
+		if (Offset.Size2D() <= Capsule->GetScaledCapsuleRadius() + Radius
+			&& FMath::Abs(Offset.Z) <= Capsule->GetScaledCapsuleHalfHeight() + Radius
+			&& PlayerCombat->ReceiveHit(Damage, Cast<AChronosEnemyBase>(GetOwner()), false) == EChronosHitResult::PerfectDodged)
+		{
+			DodgedBy = Player;
+		}
+	}
 
 	FCollisionObjectQueryParams Objects;
 	Objects.AddObjectTypesToQuery(ECC_Pawn);
