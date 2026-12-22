@@ -15,4 +15,11 @@ class CHRONOSEDGE_API AChronosEnemyBase : public ACharacter
 
 public:
 	AChronosEnemyBase();
+
+	/** Reaplica o fator de tempo ao controller que assumir o inimigo depois do BeginPlay. */
+	virtual void PossessedBy(AController* NewController) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 };

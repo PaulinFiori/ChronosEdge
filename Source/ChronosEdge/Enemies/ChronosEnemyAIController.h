@@ -22,6 +22,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Patrol", meta = (ClampMin = "0.1"))
 	float WaitTime = 1.5f;
 
+	virtual void Tick(float DeltaTime) override;
+
+	/** Tempo de pausa ja acumulado, em segundos na escala do inimigo. */
+	float GetWaitElapsed() const { return WaitElapsed; }
+
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
 protected:
@@ -33,5 +38,6 @@ private:
 	void MoveToNextPatrolPoint();
 
 	FVector PatrolOrigin = FVector::ZeroVector;
-	FTimerHandle PatrolTimerHandle;
+	float WaitElapsed = 0.0f;
+	bool bIsWaiting = false;
 };

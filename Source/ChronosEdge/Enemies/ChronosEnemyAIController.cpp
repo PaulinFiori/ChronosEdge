@@ -1,9 +1,9 @@
 #include "Enemies/ChronosEnemyAIController.h"
 
+#include "Chronos/ChronosTimeSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "NavigationSystem.h"
-#include "TimerManager.h"
 
 void AChronosEnemyAIController::OnPossess(APawn* InPawn)
 {
@@ -19,9 +19,32 @@ void AChronosEnemyAIController::OnPossess(APawn* InPawn)
 
 void AChronosEnemyAIController::OnUnPossess()
 {
-	// Limpa o timer depois do Super: abortar o movimento pode chamar OnMoveCompleted.
+	// Cancela a pausa depois do Super: abortar o movimento pode chamar OnMoveCompleted.
 	Super::OnUnPossess();
-	GetWorldTimerManager().ClearTimer(PatrolTimerHandle);
+	bIsWaiting = false;
+}
+
+void AChronosEnemyAIController::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (!bIsWaiting)
+	{
+		return;
+	}
+
+	// DeltaTime ja vem multiplicado pelo CustomTimeDilation deste controller; usar o delta
+	// do mundo evita aplicar o fator do Chronos duas vezes (0.3 x 0.3).
+	const UChronosTimeSubsystem* TimeSubsystem = GetWorld()->GetSubsystem<UChronosTimeSubsystem>();
+	const float TimeScale = TimeSubsystem ? TimeSubsystem->GetTimeScaleFor(GetPawn()) : 1.0f;
+	WaitElapsed += GetWorld()->GetDeltaSeconds() * TimeScale;
+
+	if (WaitElapsed >= WaitTime - UE_KINDA_SMALL_NUMBER)
+	{
+		// Antes de mover: MoveToLocation pode concluir na hora e agendar a proxima pausa.
+		bIsWaiting = false;
+		MoveToNextPatrolPoint();
+	}
 }
 
 void AChronosEnemyAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
@@ -36,8 +59,8 @@ void AChronosEnemyAIController::ScheduleNextMove()
 {
 	if (GetPawn())
 	{
-		GetWorldTimerManager().SetTimer(PatrolTimerHandle, this,
-			&AChronosEnemyAIController::MoveToNextPatrolPoint, FMath::Max(WaitTime, 0.1f), false);
+		WaitElapsed = 0.0f;
+		bIsWaiting = true;
 	}
 }
 
