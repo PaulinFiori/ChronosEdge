@@ -139,9 +139,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool Dodge();
 
-	/** Resolve um golpe de inimigo contra o jogador. */
+	/** Resolve um golpe de inimigo contra o jogador. Projeteis passam bCanBeParried = false. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
-	EChronosHitResult ReceiveHit(float Damage, AChronosEnemyBase* Attacker);
+	EChronosHitResult ReceiveHit(float Damage, AChronosEnemyBase* Attacker, bool bCanBeParried = true);
 
 	/** Chamado ao pousar e ao acertar o gancho. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")

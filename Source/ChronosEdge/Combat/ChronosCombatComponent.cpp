@@ -144,9 +144,9 @@ bool UChronosCombatComponent::Dodge()
 	return true;
 }
 
-EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnemyBase* Attacker)
+EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnemyBase* Attacker, bool bCanBeParried)
 {
-	if (IsWindowOpen(ParryStartTime, bUseWindowAssist ? AssistParryWindow : ParryWindow))
+	if (bCanBeParried && IsWindowOpen(ParryStartTime, bUseWindowAssist ? AssistParryWindow : ParryWindow))
 	{
 		ParryReadyTime = Never;
 		Report(EChronosCombatEvent::PerfectParry);

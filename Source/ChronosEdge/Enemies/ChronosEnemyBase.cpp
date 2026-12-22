@@ -125,7 +125,8 @@ void AChronosEnemyBase::Tick(float DeltaSeconds)
 		if (TelegraphRemaining <= TimerTolerance)
 		{
 			TelegraphRemaining = 0.0f;
-			ResolveAttack();
+			AttackCooldownRemaining = AttackInterval;
+			ResolveAttack(AttackTarget.Get());
 			return;
 		}
 
@@ -214,8 +215,23 @@ bool AChronosEnemyBase::StartTestAttack(AActor* Target)
 	TelegraphRemaining = FMath::Max(TelegraphDuration, UE_KINDA_SMALL_NUMBER);
 	StopMoving();
 
-	const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+	FaceTarget(*Target);
+	return true;
+}
+
+void AChronosEnemyBase::FaceTarget(const AActor& Target)
+{
+	const FVector ToTarget = Target.GetActorLocation() - GetActorLocation();
 	SetActorRotation(FRotator(0.0f, ToTarget.Rotation().Yaw, 0.0f));
+}
+
+bool AChronosEnemyBase::GetEngagementDestination(const AActor& Target, FVector& OutDestination)
+{
+	if (FVector::Dist(GetActorLocation(), Target.GetActorLocation()) <= AttackRange)
+	{
+		return false;
+	}
+	OutDestination = Target.GetActorLocation();
 	return true;
 }
 
@@ -228,11 +244,8 @@ void AChronosEnemyBase::StopMoving()
 	GetCharacterMovement()->StopMovementImmediately();
 }
 
-void AChronosEnemyBase::ResolveAttack()
+void AChronosEnemyBase::ResolveAttack(AActor* Target)
 {
-	AttackCooldownRemaining = AttackInterval;
-
-	const AActor* Target = AttackTarget.Get();
 	if (!Target || FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > AttackRange)
 	{
 		return; // o alvo saiu do alcance durante a telegrafia

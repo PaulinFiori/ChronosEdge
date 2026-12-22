@@ -5,8 +5,9 @@
 #include "ChronosEnemyAIController.generated.h"
 
 /**
- * Patrulha simples em loop: escolhe um ponto alcancavel ao redor da origem,
- * anda ate ele, espera e repete. Requer um NavMeshBoundsVolume no nivel.
+ * Patrulha em loop ao redor da origem e perseguicao do jogador (AggroRadius / LeashRadius
+ * do inimigo). Ataque e stagger pausam as duas. Requer um NavMeshBoundsVolume no nivel.
+ * A velocidade segue o CustomTimeDilation do Pawn (Chronos) pelo CharacterMovement.
  */
 UCLASS(Blueprintable)
 class CHRONOSEDGE_API AChronosEnemyAIController : public AAIController
@@ -27,6 +28,10 @@ public:
 	/** Tempo de pausa ja acumulado, em segundos na escala do inimigo. */
 	float GetWaitElapsed() const { return WaitElapsed; }
 
+	/** True entre a deteccao do jogador e o leash. */
+	UFUNCTION(BlueprintPure, Category = "AI")
+	bool IsChasing() const { return bIsChasing; }
+
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
 protected:
@@ -36,8 +41,12 @@ protected:
 private:
 	void ScheduleNextMove();
 	void MoveToNextPatrolPoint();
+	void UpdateAggro(const class AChronosEnemyBase& Enemy, const APawn* Player);
+	void UpdateChase(class AChronosEnemyBase& Enemy, const APawn& Player);
 
 	FVector PatrolOrigin = FVector::ZeroVector;
 	float WaitElapsed = 0.0f;
 	bool bIsWaiting = false;
+	bool bIsChasing = false;
+	FVector ChaseDestination = FVector::ZeroVector;
 };

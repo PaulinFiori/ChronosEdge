@@ -58,6 +58,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Test Attack")
 	bool bAutoAttack = true;
 
+	/** O jogador a esta distancia (cm, entre centros) tira o inimigo da patrulha. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Aggro", meta = (ClampMin = "0.0"))
+	float AggroRadius = 900.0f;
+
+	/** Alem desta distancia o inimigo desiste e volta a patrulhar. Deve ser maior que AggroRadius. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Aggro", meta = (ClampMin = "0.0"))
+	float LeashRadius = 1400.0f;
+
+	/** Exige linha de visao para iniciar a perseguicao (o leash continua so por distancia). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Aggro")
+	bool bDetectionLineOfSight = false;
+
+	/**
+	 * Para onde o inimigo quer andar ao enfrentar Target. Retorna false para ficar parado.
+	 * O corpo a corpo avanca ate o alcance do ataque.
+	 */
+	virtual bool GetEngagementDestination(const AActor& Target, FVector& OutDestination);
+
+	/** Vira o corpo (so yaw) para Target. */
+	void FaceTarget(const AActor& Target);
+
 	/** Retorna true se este dano matou o inimigo. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool ApplyDamage(float Damage);
@@ -98,9 +119,11 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/** Fim da telegrafia: o golpe em si. O cooldown ja foi armado. */
+	virtual void ResolveAttack(AActor* Target);
+
 private:
 	void StopMoving();
-	void ResolveAttack();
 	void StartHitFlash();
 	void UpdateFeedback();
 	float GetChronosScale() const;
