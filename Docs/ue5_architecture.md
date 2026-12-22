@@ -1,211 +1,122 @@
-# Chronos Edge — Guia Técnico de Arquitetura UE5 (Blueprint)
+# Chronos Edge — Arquitetura Técnica (UE 5.9)
 
-> Baseado no **[gdd_chronos_edge.md](gdd_chronos_edge.md) (v2.2)** para **Unreal Engine 5.9** (Template *Third Person* + *Enhanced Input* + *GameplayStateTree*).  
-> Todos os novos assets devem ficar em `Content/ChronosEdge/`, sem alterar `Config/` ou `Content/ThirdPerson/`.
-
----
-
-## 1. Convenção de Tempo Canônico (Milissegundos vs. Frames)
-
-Todas as janelas de combate e timers **devem ser configurados em milissegundos/segundos (tempo real)** — nunca em contagem fixa de frames — para garantir comportamento idêntico a 30, 60, 120 ou 144 FPS e sob desaceleração temporal (*Chronos*):
-
-| Sistema | Valor de Referência (60 FPS) | Valor Canônico (UE5) | Modo Acessibilidade |
-| :--- | :---: | :---: | :---: |
-| **Parry Perfeito (`ANS_ParryWindow`)** | `8 frames` | **`0.133 s`** (`133 ms`) | `0.200 s` (`12 frames`) |
-| **Esquiva Perfeita (`ANS_DodgeWindow`)** | `10 frames` | **`0.166 s`** (`166 ms`) | `0.250 s` (`15 frames`) |
-| **Encadeamento de Combo (`ANS_ComboWindow`)** | `18 frames` | **`0.300 s`** (`300 ms`) | — |
-| **Cooldown de Troca de Arma** | — | **`1.500 s`** | — |
-| **Cooldown do Gancho** | — | **`2.000 s`** | — |
-| **Delay de Regeneração de Stamina** | — | **`0.600 s`** (`28.0 / s`) | — |
+> Estado em **22/12/2026**. Design e balanceamento: **[gdd_chronos_edge.md](gdd_chronos_edge.md) (v2.2)**.
+> A lógica de jogo é **C++** (`Source/ChronosEdge/`). Blueprints e Widget Blueprints só configuram assets e visual.
+> A versão anterior deste guia (fluxos em Blueprint com `AC_*` e `ANS_*`) está no histórico do Git; esses assets não foram criados.
 
 ---
 
-## 2. `AC_ChronosManager` (Actor Component)
+## 1. Mapa do código
 
-* **Local:** `Content/ChronosEdge/Core/AC_ChronosManager` (ou anexado ao `BP_ChronosCharacter` / `BP_ChronosGameState`).
-* **Objetivo:** Controlar a barra *Chronos* (`0–100`), aplicar `CustomTimeDilation = 0.3` em inimigos/projéteis/perigos mantendo o jogador a `1.0`, aplicar a trava anti-bola de neve e sincronizar atores spawnados durante o efeito.
+| Pasta | Classes | Papel |
+| :--- | :--- | :--- |
+| `Character/` | `AChronosPlayerCharacter`, `UChronosLockOnComponent`, `UGrappleComponent` | Jogador, input, pausa, morte, lock-on e gancho |
+| `Chronos/` | `UChronosComponent`, `UChronosTimeSubsystem` | Barra Chronos e dilatação de tempo |
+| `Combat/` | `UChronosCombatComponent`, `UChronosCombatFeedbackSubsystem` | HP, stamina, janelas, golpes, dash e textos flutuantes |
+| `Enemies/` | `AChronosEnemyBase`, `AChronosEnemyRanged`, `AChronosEnemyDrone`, `AChronosProjectile`, `AChronosEnemyAIController` | Inimigos e IA |
+| `Feedback/` | `UChronosFeedbackComponent`, `UChronosCameraShake`, `EChronosFeedbackCue` | Tremor, som e VFX |
+| `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
+| `Tests/` | — | 59 testes de automação (`ChronosEdge.*`) |
 
-### 2.1. Variáveis
-
-| Nome | Tipo | Valor Padrão | Descrição |
-| :--- | :--- | :---: | :--- |
-| `ChronosMeter` | `Float` | `0.0` | Valor atual da barra (`0.0` a `100.0`). |
-| `MaxChronos` | `Float` | `100.0` | Capacidade máxima da barra. |
-| `MinActivationThreshold` | `Float` | `50.0` | Limiar mínimo para ligar (sem custo instantâneo). |
-| `DrainRatePerSecond` | `Float` | `20.0` | Taxa de dreno/s (`12.0` no modo *Chronos Assistido*). |
-| `EnemyTimeDilation` | `Float` | `0.3` | Dilatação aplicada a inimigos, projéteis e perigos. |
-| `bIsChronosActive` | `Boolean` | `false` | Estado atual do modo *Chronos*. |
-| `TrackedActors` | `Array<Actor>` | `[]` | Lista de atores afetados pela dilatação temporal. |
-
-### 2.2. Event Dispatchers
-* `OnChronosChanged(NewValue: Float, MaxValue: Float, bIsActive: Boolean)` — alimenta o HUD (`WBP_HUD_Combat`).
-* `OnChronosStateChanged(bActivated: Boolean)` — dispara pós-processamento, VFX e áudio globais. *(A notificação por ator usa a interface `BPI_TimeAffected` com a função `OnTimeDilationChanged`, evitando colisão de nomes.)*
-
-### 2.3. Funções & Fluxo de Nós Blueprint
-
-#### A. `TryToggleChronos` (vinculado à `IA_Chronos` do *Enhanced Input*)
-1. `Branch` em `bIsChronosActive`:
-   * **True:** chamar `DeactivateChronos()`.
-   * **False:** verificar `ChronosMeter >= MinActivationThreshold` (`50.0`) → se **True**, chamar `ActivateChronos()`.
-
-#### B. `ActivateChronos`
-1. `Set bIsChronosActive = true`.
-2. `Set Custom Time Dilation` no `Get Owner` (Jogador) para **`1.0`**.
-3. `For Each Loop` em `TrackedActors`:
-   * `IsValid(Array Element)` → se **True**, invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** passando `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`).
-4. `Call OnChronosStateChanged(true)` e `Call OnChronosChanged(ChronosMeter, MaxChronos, true)`.
-
-#### C. `DeactivateChronos`
-1. `Branch` em `bIsChronosActive` (se **False**, `Return`).
-2. `Set bIsChronosActive = false`.
-3. `For Each Loop` em `TrackedActors`:
-   * `IsValid(Array Element)` → se **True**, invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** passando `bActive = false` e `TimeDilation = 1.0`.
-4. `Call OnChronosStateChanged(false)` e `Call OnChronosChanged(ChronosMeter, MaxChronos, false)`.
-
-#### D. `AddChronos(Amount: Float)` — **Trava Anti-Bola de Neve**
-1. **`Branch` em `bIsChronosActive`:**
-   * **True → `Return` imediato** (regra do GDD: ganho de barra = `0` enquanto o *Chronos* estiver ativo).
-2. `Set ChronosMeter = Clamp(ChronosMeter + Amount, 0.0, MaxChronos)`.
-3. `Call OnChronosChanged(ChronosMeter, MaxChronos, false)`.
-4. *Valores de chamada conforme GDD:*
-   * Golpe leve na janela de combo: `+4.0`
-   * Finalização de inimigo: `+10.0`
-   * Esquiva perfeita: `+15.0`
-   * *Parry* perfeito: `+25.0`
-
-#### E. `RegisterActor(TargetActor: Actor)` / `UnregisterActor(TargetActor: Actor)`
-* **Em `RegisterActor` (chamar no `BeginPlay` de todo inimigo, projétil e armadilha que implemente `BPI_TimeAffected`):**
-  1. `IsValid(TargetActor)` → se **False**, `Return`.
-  2. `AddUnique(TrackedActors, TargetActor)`.
-  3. `Branch` em `bIsChronosActive`:
-     * **True:** invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** no `TargetActor` com `bActive = true` e `TimeDilation = EnemyTimeDilation` (`0.3`) — garante que projéteis/inimigos spawnados **durante** o efeito já nasçam desacelerados.
-     * **False:** invocar **`BPI_TimeAffected → OnTimeDilationChanged (Message)`** no `TargetActor` com `bActive = false` e `TimeDilation = 1.0`.
-  4. `Bind Event to OnDestroyed(TargetActor)` → chamar `UnregisterActor(TargetActor)` para evitar referências nulas.
-* **Em `UnregisterActor`:**
-  1. `Remove(TrackedActors, TargetActor)`.
-
-#### F. `Event Tick(DeltaSeconds)`
-1. `Branch` em `bIsChronosActive` → se **False**, `Return`.
-2. `Set ChronosMeter = Clamp(ChronosMeter - (DrainRatePerSecond * DeltaSeconds), 0.0, MaxChronos)`.
-   * *Nota:* Como `Get Owner` (jogador) permanece em `CustomTimeDilation = 1.0`, `DeltaSeconds` já representa tempo real.
-3. `Call OnChronosChanged(ChronosMeter, MaxChronos, true)`.
-4. `Branch` em `ChronosMeter <= 0.0` → se **True**, chamar `DeactivateChronos()`.
+`BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons e efeitos.
 
 ---
 
-## 3. `AC_GrappleComponent` (Actor Component)
+## 2. Tempo e janelas
 
-* **Local:** `Content/ChronosEdge/Character/AC_GrappleComponent` (anexado ao `BP_ChronosCharacter`).
-* **Objetivo:** Detectar alvos válidos (`GrapplePoint` ou `Enemy`) até `18 m`, puxar o jogador com fluidez vertical, consumir `15 Stamina`, aplicar cooldown de `2.0 s` e **resetar `AirDashesRemaining`**.
+As janelas são medidas em segundos do mundo. O Chronos não as altera, porque o jogador não se registra no `UChronosTimeSubsystem`.
 
-### 3.1. Variáveis
+| Janela / tempo | Valor | Com assistência (`bUseWindowAssist`) |
+| :--- | :---: | :---: |
+| Parry Perfeito | `0.133 s` | `0.200 s` |
+| Esquiva Perfeita | `0.166 s` | `0.250 s` |
+| Encadeamento de combo | `0.300 s` (depois do `LightAttackCooldown` de `0.22 s`) | — |
+| Delay da regeneração de stamina | `0.6 s` (`28/s`) | — |
+| Cooldown do gancho | `2.0 s` | — |
 
-| Nome | Tipo | Valor Padrão | Descrição |
-| :--- | :--- | :---: | :--- |
-| `GrappleRange` | `Float` | `1800.0` | Alcance máximo (`1800 cm = 18 m`). |
-| `TraceRadius` | `Float` | `60.0` | Raio do `SphereTraceByChannel` para facilitar mira em movimento. |
-| `StaminaCost` | `Float` | `15.0` | Custo de stamina ao disparar o gancho. |
-| `GrappleCooldown` | `Float` | `2.0` | Cooldown em segundos. |
-| `LaunchSpeed` | `Float` | `1650.0` | Velocidade base da tração no `LaunchCharacter`. |
-| `VerticalLiftBonus` | `Float` | `280.0` | Impulso vertical extra em Z para superar bordas/plataformas. |
-| `bIsOnCooldown` | `Boolean` | `false` | Bloqueia reuso durante o cooldown. |
-| `ValidTags` | `Array<Name>` | `["GrapplePoint", "Enemy"]` | Tags aceitas no ator atingido. |
+As janelas são controladas por código, não por `AnimNotifyState`.
 
-### 3.2. Fluxo de Nós Blueprint (`TryGrapple` — `IA_Grapple`)
-
-1. **Validações iniciais:**
-   * `Branch` em `bIsOnCooldown` → se **True**, `Return`.
-   * Verificar se `AC_Stamina.HasEnoughStamina(StaminaCost [15.0])` → se **False**, `Return` (feedback de stamina insuficiente).
-2. **Origem e direção do Trace (Câmera / Lock-on):**
-   * `Start = PlayerCameraManager.GetCameraLocation()`
-   * Se houver alvo travado em `AC_LockOn`:
-     * `Direction = Normalize(LockOnTarget.GetActorLocation() - Start)`
-   * Senão:
-     * `Direction = PlayerCameraManager.GetActorForwardVector()`
-   * `End = Start + (Direction * GrappleRange [1800.0])`
-3. **`SphereTraceByChannel`:**
-   * `Start = Start`, `End = End`, `Radius = TraceRadius [60.0]`, `Trace Channel = Visibility` (ou canal customizado `ECC_Grapple`), `Actors to Ignore = [Get Owner]`.
-   * `Branch` em `Return Value` (Hit?) → se **False**, `Return`.
-4. **Filtro por Tag (`GrapplePoint` / `Enemy`):**
-   * `Break Hit Result` → pegar `Hit Actor` e `Impact Point`.
-   * Verificar `ActorHasTag(Hit Actor, "GrapplePoint") OR ActorHasTag(Hit Actor, "Enemy")`:
-     * Se **False**, `Return`.
-5. **Consumo de recurso e Cooldown:**
-   * Chamar `AC_Stamina.ConsumeStamina(StaminaCost [15.0])`.
-   * `Set bIsOnCooldown = true`.
-   * `Set Timer by Function Name(Function = "ResetGrappleCooldown", Time = GrappleCooldown [2.0], Looping = false)`.
-6. **Tração (`LaunchCharacter`) + Reset do Dash Aéreo:**
-   * `TargetLocation = Impact Point` (ou `Hit Actor.GetActorLocation()` se for `Enemy`, subtraindo `120 cm` na direção do jogador para parar na distância de ataque).
-   * `PullDir = Normalize(TargetLocation - Owner.GetActorLocation())`.
-   * `LaunchVelocity = (PullDir * LaunchSpeed) + MakeVector(0, 0, VerticalLiftBonus)`.
-   * Chamar `Character.LaunchCharacter(LaunchVelocity, bXYOverride = true, bZOverride = true)`.
-   * **Regra do GDD:** `Set AirDashesRemaining = MaxAirDashes` (`1` base, ou `2` com Cristal Cinético) no componente de mobilidade do jogador.
-7. **Ajuste de Câmera Vertical:**
-   * Notificar `AC_CameraController` para suavizar distância/pitch do `SpringArm` durante a tração (evitando oclusão por chão ou passarelas).
-
-#### Função `ResetGrappleCooldown`
-* `Set bIsOnCooldown = false`.
+**Chronos:** barra `0–100`, ativa a partir de `50`, dreno `20/s`, fator `0.3` nos atores registrados, sem ganho enquanto ativo. O subsistema aplica `CustomTimeDilation` no ator e no controller.
 
 ---
 
-## 4. Janelas de Timing (`Anim Notify States`)
+## 3. Combate e mobilidade
 
-Criar as 3 classes filhas de **`AnimNotifyState`** em `Content/ChronosEdge/Combat/Notifies/`.  
-Todas devem operar em **tempo real (milissegundos)**, usando a duração exata do segmento na *AnimMontage* (com `CustomTimeDilation = 1.0` no jogador, garantindo consistência mesmo sob *Chronos*).
+* **Golpe leve** (botão esquerdo): 15 de dano, `+15%` na janela de combo.
+* **Golpe pesado** (`E`): 30 de stamina, 40 de dano, 35 de Postura. Zerar a Postura causa Stagger; um pesado em inimigo já em Stagger é o **finalizador** (`2x`).
+* **Parry** (`F`): no sucesso, 100 de Postura no atacante.
+* **Esquiva / dash** (`Shift`): 20 de stamina no chão, 25 no ar (1 por salto, resetado ao pousar ou acertar o gancho). Dash por *root motion* (`400 cm` em `0.2 s`) na direção do input; sem input, para longe do alvo travado ou para a frente.
+* **Esquiva Perfeita:** a origem da esquiva continua "atingível" durante a janela, então um golpe que acertaria ali conta como esquivado. **Ainda não há rastro visual (*afterimage*)**, apesar do GDD 4.1 pedir.
+* **Gancho:** alcance `18 m`, 15 de stamina. Lança o jogador até o ponto de ancoragem ou puxa o inimigo.
+* **Hitstop:** `0.04 s` no leve, `0.08 s` no pesado e no parry.
 
-### 4.1. `ANS_ParryWindow` (`133 ms` base / `200 ms` assistido)
-* **Local:** `Content/ChronosEdge/Combat/Notifies/ANS_ParryWindow`
-* **Variáveis expostas (`Instance Editable`):**
-  * `WindowDurationMs: Float = 133.0` (referência canônica; usada como fallback de timer caso disparada por código/acessibilidade).
-* **Override `Received_NotifyBegin(MeshComp, Animation, TotalDuration, EventReference)`:**
-  1. `Owner = MeshComp.GetOwner()`.
-  2. `CombatComp = Owner.GetComponentByClass(AC_Combat)`.
-  3. `IsValid(CombatComp)` → chamar `CombatComp.SetParryWindowActive(true)`.
-  4. Retornar `true`.
-* **Override `Received_NotifyEnd(MeshComp, Animation, EventReference)`:**
-  1. `Owner = MeshComp.GetOwner()` → `CombatComp.SetParryWindowActive(false)`.
-  2. Retornar `true`.
-* **Ao receber dano com `bParryWindowActive == true`:**
-  * Anular dano no jogador, causar dano alto de Postura no atacante, aplicar *hit stop* curto (`~50 ms`), disparar VFX faísca azul + áudio metálico e chamar `AC_ChronosManager.AddChronos(25.0)`.
-* **Nota de Acessibilidade:** Quando *Assistência de Janela* estiver ativa, estender o fechamento em `AC_Combat` por um timer de `+67 ms` após o `NotifyEnd` (totalizando `200 ms` / `12 frames`).
-
-### 4.2. `ANS_DodgeWindow` (`166 ms` base / `250 ms` assistido)
-* **Local:** `Content/ChronosEdge/Combat/Notifies/ANS_DodgeWindow`
-* **Variáveis expostas:**
-  * `WindowDurationMs: Float = 166.0`
-* **Override `Received_NotifyBegin`:**
-  1. Obter `AC_Combat` do `MeshComp.GetOwner()`.
-  2. Chamar `CombatComp.SetPerfectDodgeWindowActive(true)`.
-  3. Ativar invulnerabilidade (`bIsInvulnerable = true`) durante a janela.
-* **Override `Received_NotifyEnd`:**
-  1. Chamar `CombatComp.SetPerfectDodgeWindowActive(false)`.
-  2. Desativar `bIsInvulnerable = false`.
-* **Ao detectar sobreposição de ataque inimigo durante `bPerfectDodgeWindowActive == true`:**
-  * Spawnar rastro residual (*afterimage*), tocar pulso sonoro grave e chamar `AC_ChronosManager.AddChronos(15.0)`.
-* **Nota de Acessibilidade:** Estender por `+84 ms` após `NotifyEnd` (totalizando `250 ms` / `15 frames`).
-
-### 4.3. `ANS_ComboWindow` (`300 ms`)
-* **Local:** `Content/ChronosEdge/Combat/Notifies/ANS_ComboWindow`
-* **Variáveis expostas:**
-  * `WindowDurationMs: Float = 300.0`
-  * `ComboDamageBonusMultiplier: Float = 1.15` (`+15%` de dano)
-* **Override `Received_NotifyBegin`:**
-  1. Obter `AC_Combat` do `MeshComp.GetOwner()`.
-  2. Chamar `CombatComp.OpenComboWindow(ComboDamageBonusMultiplier)`.
-* **Override `Received_NotifyEnd`:**
-  1. Chamar `CombatComp.CloseComboWindow()`.
-  2. Se `bComboInputBuffered == true`, avançar `ComboIndex` e disparar a próxima *AnimMontage* imediatamente (mantendo `ComboIndex` inclusive após troca de arma).
-* **Regra do GDD ao atacar:**
-  * **Dentro da janela (`bIsComboWindowOpen == true`):** aplica multiplicador `1.15x` de dano e chama `AC_ChronosManager.AddChronos(4.0)` no impacto.
-  * **Fora da janela:** o ataque ainda executa normalmente, mas com multiplicador `1.0x` e `0` de ganho de *Chronos*.
-  * **Interação com `AttackCooldown`:** o campo `S_WeaponData.AttackCooldown` bloqueia apenas o início de um **novo combo ou ataque avulso**, **sem bloquear** o *buffer* de encadeamento dentro da `ANS_ComboWindow`.
+Outros controles: `Q` Chronos, `Tab`/botão do meio lock-on, scroll troca de alvo, `P`/`Esc` pausa, `R` reinicia depois da morte, `K` enche o Chronos (fora de Shipping). O input é Enhanced Input criado em C++ (`CreateTestInput`), sem assets `IA_`/`IMC_` próprios.
 
 ---
 
-## 5. Checklist de Integração na Vertical Slice
+## 4. Câmera e lock-on
 
-1. Criar `E_DamageType` e `S_WeaponData` em `Content/ChronosEdge/Combat/Data/` e `BPI_TimeAffected` em `Content/ChronosEdge/Core/` (ver [combat_data_specs.md](combat_data_specs.md)).
-2. Criar `DA_Weapon_Katana`, `DA_Weapon_Hammer` e `DA_Weapon_Halberd` em `Content/ChronosEdge/Combat/Data/` (usando uma *PrimaryDataAsset* `PDA_WeaponData` que encapsula `S_WeaponData`).
-3. Anexar `AC_ChronosManager`, `AC_GrappleComponent`, `AC_Stamina` e `AC_Combat` ao `BP_ChronosCharacter` em `Content/ChronosEdge/Character/`.
-4. Em `BP_Enemy_Base` (em `Content/ChronosEdge/Enemies/`), implementar `BPI_TimeAffected` (`OnTimeDilationChanged`), adicionar a tag `"Enemy"` e chamar `ChronosManager.RegisterActor(Self)` no `BeginPlay`.
-5. Nos pontos de ancoragem da arena `LVL_DistritoSuspenso` (em `Content/ChronosEdge/Maps/`), adicionar a tag `"GrapplePoint"`.
+* Cone de `45°`, alcance `15 m`, solta acima de `18 m`, troca de alvo automática quando o atual morre.
+* Gira câmera e personagem para o alvo.
+* **Alvo aéreo** (`bIsAerialTarget`, usado pelo Drone): o `SpringArm` ganha `+250 cm` (`AerialArmExtraLength`), com interpolação, e volta ao soltar.
+* O ajuste de câmera durante a tração do gancho (GDD 4.3) ainda não existe.
+
+---
+
+## 5. Inimigos
+
+| Inimigo | Classe | HP | Dano | Observação |
+| :--- | :--- | :---: | :---: | :--- |
+| Espadachim | `BP_EnemyDummy` (filho de `AChronosEnemyBase`) | 120 | 20 | Corpo a corpo, pode ser aparado |
+| Atirador | `AChronosEnemyRanged` | 80 | 15 | Mantém distância e dispara `AChronosProjectile` |
+| Drone Aéreo | `AChronosEnemyDrone` | 60 | 12 | Voa, atira; puxado pelo gancho, desce e entra em Stagger |
+
+Projéteis não podem ser aparados. A IA é o `AChronosEnemyAIController` (patrulha, aggro e leash), sem StateTree por enquanto. O Chefe ainda não existe.
+
+---
+
+## 6. Game feel
+
+O `UChronosFeedbackComponent` ouve o combate, o Chronos e o gancho (`EChronosFeedbackCue`). Todo asset é opcional e nada toca com o jogo pausado.
+
+* **Tremor:** `UChronosCameraShake` procedural, com escala por momento.
+* **Sons placeholder** (`Content/ChronosEdge/Audio/`): `SFX_Hit`, `SFX_HeavyHit`, `SFX_PerfectParry`, `SFX_PerfectDodge`, `SFX_Dodge`, `SFX_ChronosStart`, `SFX_ChronosEnd`, `SFX_Grapple`.
+* **`DodgeSound`:** toca em toda esquiva ou dash aéreo que sai (não quando é recusado). A Esquiva Perfeita soma o `PerfectDodgeSound` no momento do golpe.
+* **Pitch sob Chronos:** `0.8` nos sons de impacto e no `PerfectDodgeSound`. Os sons do próprio jogador (Chronos, gancho, esquiva) não mudam.
+* **VFX Niagara:** `NS_HitImpact` (golpes) e `NS_ParrySpark` (parry e stagger).
+* **Hit flash:** `M_ChronosHitFlash` como *overlay* no corpo do inimigo por `0.12 s`.
+
+---
+
+## 7. UI (UMG)
+
+| Widget | Base C++ | Conteúdo |
+| :--- | :--- | :--- |
+| `WBP_HUD_Combat` | `UChronosHUDWidget` | HP, stamina, Chronos, gancho e o texto `CombatFeedbackText` (avisos de combate) |
+| `WBP_PauseMenu` | `UChronosPauseMenuWidget` | Continuar / Reiniciar |
+| `WBP_DeathScreen` | `UChronosDeathScreenWidget` | Tela de morte e reinício |
+| `WBP_EnemyOverhead` | `UChronosEnemyOverheadWidget` | HP, Postura, estado e marcador de lock-on |
+
+O `AChronosDebugHUD` (definido no GameMode) continua desenhando o que não tem widget, além dos textos flutuantes ("COMBO!", "PARRY!").
+
+---
+
+## 8. Mapa e escopo
+
+* Arena de teste: `Content/ChronosEdge/Maps/L_Arena_DistritoSuspenso` (4 Espadachins, 1 Atirador, 1 Drone, 7 pontos de gancho). É o mapa inicial do Editor; o `GameDefaultMap` ainda é o do template.
+* **Decisão:** o jogo final **não** terá foco em loop de arena fechada ou ondas. A arena serve só para testar o combate.
+* Ainda não implementados: armas, troca e fusão, cristais, maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
+
+---
+
+## 9. Build e testes
+
+No Linux, com o Editor fechado (o `-NoUBA` evita falha no link):
+
+```bash
+~/Linux_Unreal_Engine_5.9.0/Engine/Build/BatchFiles/Linux/Build.sh ChronosEdgeEditor Linux Development -Project="$PWD/ChronosEdge.uproject" -WaitMutex -NoUBA
+```
+
+```bash
+~/Linux_Unreal_Engine_5.9.0/Engine/Binaries/Linux/UnrealEditor-Cmd "$PWD/ChronosEdge.uproject" -ExecCmds="Automation RunTests ChronosEdge; Quit" -nullrhi -unattended -stdout
+```

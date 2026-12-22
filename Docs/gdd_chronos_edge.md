@@ -119,6 +119,8 @@ Para alterar o arquétipo depois da criação, é necessário consumir um item r
 ---
 
 ## 7. Mundo Semiaberto, Biomas e Forjas
+> **Decisão registrada (22/12/2026):** o jogo final **não** terá foco em um loop de arena fechada ou ondas de inimigos. A arena atual serve só para testar o combate.
+
 * **Checkpoints:** Pontos intermediários que salvam posição e restauram vida.
 * **Forjas (Fim de Setor / Hub):** Zonas seguras para salvar, realizar fusões, trocar cristais e equipar passivas.
 

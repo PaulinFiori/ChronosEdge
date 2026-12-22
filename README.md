@@ -10,7 +10,7 @@
 ## Visão Geral
 
 * **Engine:** Unreal Engine `5.9` (Template *Third Person* + *Enhanced Input*)
-* **Plugins habilitados:** `GameplayStateTree`, `ControlRig`, `FullBodyIK`, `ModelingToolsEditorMode`
+* **Plugins habilitados:** `Niagara`, `GameplayStateTree`, `ControlRig`, `FullBodyIK`, `ModelingToolsEditorMode`
 * **Plataforma alvo:** PC (Windows / Linux / Steam Deck)
 * **Referências:** *Kingdom Hearts Birth by Sleep*, *Katana ZERO*, *Sekiro*, *Devil May Cry*
 
@@ -45,7 +45,10 @@ ChronosEdge/
 ├── Config/                # Configurações da engine, input e jogo (.ini)
 ├── Content/               # Assets, mapas, Blueprints, animações e inputs
 ├── Docs/
-│   └── gdd_chronos_edge.md  # Game Design Document (fonte única de verdade)
+│   ├── gdd_chronos_edge.md   # Game Design Document (fonte única de verdade)
+│   ├── ue5_architecture.md   # Arquitetura atual, controles, build e testes
+│   └── combat_data_specs.md  # Dados de armas (planejado)
+├── Source/                # Lógica do jogo em C++
 ├── AGENTS.md              # Regras e contexto para agentes de IA
 ├── CLAUDE.md              # Referência para agentes que leem CLAUDE.md
 └── .gitignore             # Ignora Binaries/, Intermediate/, Saved/, DDC

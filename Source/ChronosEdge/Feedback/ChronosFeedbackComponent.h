@@ -65,6 +65,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Audio")
 	TObjectPtr<USoundBase> PerfectDodgeSound;
 
+	/** "Whoosh" de toda esquiva ou dash aereo que sai. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Audio")
+	TObjectPtr<USoundBase> DodgeSound;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Feedback|Audio")
 	TObjectPtr<USoundBase> ChronosActivateSound;
 

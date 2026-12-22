@@ -199,6 +199,7 @@ bool UChronosCombatComponent::Dodge()
 		}
 		bAirDashAvailable = false;
 		StartDash(true);
+		OnFeedbackCue.Broadcast(EChronosFeedbackCue::Dodge, GetOwner()->GetActorLocation());
 		return true;
 	}
 
@@ -210,6 +211,7 @@ bool UChronosCombatComponent::Dodge()
 	ParryStartTime = Never;
 	DodgeOrigin = GetOwner()->GetActorLocation();
 	StartDash(false);
+	OnFeedbackCue.Broadcast(EChronosFeedbackCue::Dodge, DodgeOrigin);
 	return true;
 }
 

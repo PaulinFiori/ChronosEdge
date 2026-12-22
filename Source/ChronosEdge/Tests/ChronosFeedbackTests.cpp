@@ -131,7 +131,7 @@ bool FFeedbackNullHooksTest::RunTest(const FString& Parameters)
 	// Todos os momentos sem nenhum asset, com e sem o Chronos.
 	auto PlayAll = [Feedback]()
 	{
-		for (int32 Cue = 0; Cue <= static_cast<int32>(EChronosFeedbackCue::Grapple); ++Cue)
+		for (int32 Cue = 0; Cue <= static_cast<int32>(EChronosFeedbackCue::Dodge); ++Cue)
 		{
 			Feedback->PlayCue(static_cast<EChronosFeedbackCue>(Cue), FVector::ZeroVector);
 		}
@@ -153,6 +153,30 @@ bool FFeedbackNullHooksTest::RunTest(const FString& Parameters)
 	W.Advance(500);
 	Combat->ReceiveHit(5.0f, nullptr);
 	TestEqual(TEXT("Dano"), Feedback->GetCueCount(EChronosFeedbackCue::Damaged), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFeedbackDodgeTest, "ChronosEdge.Feedback.DodgeCue", FeedbackTestFlags)
+bool FFeedbackDodgeTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	UChronosFeedbackComponent* Feedback = W.Player->GetFeedbackComponent();
+	UChronosCombatComponent* Combat = W.Player->GetCombatComponent();
+	Feedback->DodgeSound = nullptr;
+
+	TestTrue(TEXT("Esquiva sem som configurado"), Combat->Dodge());
+	TestEqual(TEXT("Momento da esquiva"), Feedback->GetCueCount(EChronosFeedbackCue::Dodge), 1);
+	TestEqual(TEXT("Nao e Esquiva Perfeita"), Feedback->GetCueCount(EChronosFeedbackCue::PerfectDodge), 0);
+
+	W.Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	TestTrue(TEXT("Dash aereo"), Combat->Dodge());
+	TestEqual(TEXT("Dash aereo tambem toca"), Feedback->GetCueCount(EChronosFeedbackCue::Dodge), 2);
+	TestFalse(TEXT("Segundo dash no mesmo salto"), Combat->Dodge());
+
+	W.Player->GetCharacterMovement()->DisableMovement();
+	TestTrue(TEXT("Gasta a stamina"), Combat->TrySpendStamina(Combat->GetStamina()));
+	TestFalse(TEXT("Sem stamina"), Combat->Dodge());
+	TestEqual(TEXT("Recusada nao toca"), Feedback->GetCueCount(EChronosFeedbackCue::Dodge), 2);
 	return true;
 }
 

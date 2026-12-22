@@ -89,6 +89,12 @@ void UChronosFeedbackComponent::PlayCue(EChronosFeedbackCue Cue, FVector Locatio
 			UGameplayStatics::PlaySoundAtLocation(this, GrappleSound, Location);
 		}
 		break;
+	case EChronosFeedbackCue::Dodge:
+		if (DodgeSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, DodgeSound, Location);
+		}
+		break;
 	}
 }
 

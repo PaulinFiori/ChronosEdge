@@ -26,33 +26,41 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
 
 ---
 
+## Estado Atual (22/12/2026)
+
+* **UI em UMG:** `WBP_HUD_Combat` (com o texto `CombatFeedbackText`), `WBP_PauseMenu`, `WBP_DeathScreen`, `WBP_EnemyOverhead`. O `AChronosDebugHUD` cobre o que não tem widget.
+* **Inimigos:** Espadachim (`BP_EnemyDummy`), Atirador (`AChronosEnemyRanged`), Drone Aéreo (`AChronosEnemyDrone`). Lock-on em alvo aéreo afasta o `SpringArm`. Chefe ainda não existe.
+* **Game feel:** tremor de câmera procedural, golpe pesado (`E`) com Postura e finalizador, *hit flash* (`M_ChronosHitFlash`), VFX (`NS_HitImpact`, `NS_ParrySpark`), sons placeholder (incluindo `DodgeSound`), dash direcional. A Esquiva Perfeita vale na origem do dash; o rastro visual ainda não existe.
+* **Decisão:** o jogo final **não** terá foco em loop de arena fechada/ondas. Não propor nem implementar esse loop.
+
+---
+
 ## 2. Ambiente e Stack Técnica
 
 * **Engine:** Unreal Engine `5.9` (`ChronosEdge.uproject`)
-* **Plugins ativos:**
-  * `Enhanced Input` (padrão de controles — não usar o sistema legado de Input)
-  * `GameplayStateTree` (preferir *StateTree* para IA de inimigos/chefes e estados de combate)
-  * `ControlRig` e `FullBodyIK`
-  * `ModelingToolsEditorMode` (apenas Editor)
+* **Plugins ativos:** `Niagara`, `GameplayStateTree`, `ControlRig`, `FullBodyIK`, `ModelingToolsEditorMode` (apenas Editor). `Enhanced Input` é o padrão de controles — não usar o sistema legado.
 * **Linguagem / Arquitetura:**
-  * Preferir arquitetura orientada a dados (`DataAssets`, `DataTables`, `Structs`, `Enums`) para armas, arquétipos, cristais, inimigos e custos de ação — evitando números *hardcoded* em Blueprints.
-  * Separar responsabilidades em **Actor Components** modulares (ex.: `AC_Combat`, `AC_Chronos`, `AC_Stamina`, `AC_Posture`, `AC_Grapple`, `AC_WeaponManager`, `AC_LockOn`).
-  * Se/quando código C++ (`Source/`) for adicionado, manter regras de cálculo/core em C++ e exposição limpa (`UPROPERTY`/`UFUNCTION`) para Blueprints de animação, VFX e UI.
+  * Lógica de jogo em **C++** (`Source/ChronosEdge/`), com `UPROPERTY`/`UFUNCTION` para Blueprints, animação, VFX e UI. Valores de balanceamento ficam em `UPROPERTY` editáveis, com os padrões do GDD.
+  * Responsabilidades separadas em componentes: `UChronosCombatComponent` (HP, stamina, janelas, dash), `UChronosComponent`, `UChronosLockOnComponent`, `UGrappleComponent`, `UChronosFeedbackComponent`.
+  * Detalhes em **[Docs/ue5_architecture.md](Docs/ue5_architecture.md)**.
+* **Build (Linux):** com o Editor fechado, usar `-NoUBA`. Comandos em `Docs/ue5_architecture.md`, seção 9.
+* **Testes:** 59 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
 
 ---
 
 ## 3. Convenções de Nomenclatura e Pastas (`Content/`)
 
-Mantenha novos assets do jogo organizados sob `Content/ChronosEdge/` (sem misturar com pastas de template como `Content/ThirdPerson/` ou `Content/LevelPrototyping/`):
+Mantenha novos assets do jogo organizados sob `Content/ChronosEdge/` (sem misturar com pastas de template como `Content/ThirdPerson/` ou `Content/LevelPrototyping/`; a exceção atual é o `BP_ThirdPersonCharacter`, que segue no template). Criar `Input/` se surgirem assets `IA_`/`IMC_`:
 
 ```text
 Content/ChronosEdge/
 ├── Core/          # GameMode, GameInstance, PlayerController, Interfaces, Structs/Enums
-├── Characters/    # Player, Enemies, Boss (Blueprints, AnimBPs, Montages)
-├── Combat/        # Components (Chronos, Parry, Grapple, Posture), Weapons, DataAssets
-├── Input/         # IA_* (Input Actions) e IMC_* (Input Mapping Contexts)
-├── UI/            # WBP_* (HUD, barra Chronos, Postura, Forja, Menus)
-├── Maps/          # LVL_* (DistritoSuspenso, Gym de combate)
+├── Character/     # Jogador e pontos de gancho
+├── Enemies/       # Blueprints de inimigos e chefe
+├── Combat/        # Dados de combate, armas
+├── UI/            # WBP_* (HUD, menus)
+├── Materials/     # M_*, MI_*
+├── Maps/          # L_* (arena de teste)
 ├── Audio/         # SFX_*, BGM_*
 └── VFX/           # NS_* (Niagara Systems)
 ```

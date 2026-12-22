@@ -15,5 +15,7 @@ enum class EChronosFeedbackCue : uint8
 	Damaged,
 	ChronosOn,
 	ChronosOff,
-	Grapple
+	Grapple,
+	/** Esquiva no chao ou dash aereo que saiu (a Perfeita tem o momento proprio). */
+	Dodge
 };

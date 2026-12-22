@@ -1,5 +1,7 @@
 # Chronos Edge — Especificação dos Tipos Base de Combate (UE 5.9)
 
+> **Estado (22/12/2026):** especificação para o futuro sistema de armas. `E_DamageType`, `S_WeaponData` e `BPI_TimeAffected` existem em `Content/`, mas o combate atual em C++ **não usa** `S_WeaponData` nem `E_DamageType`; o tempo é aplicado pelo `UChronosTimeSubsystem`. As referências a `AC_*`, `ANS_*` e `BP_Enemy_Base` abaixo são do plano original em Blueprint (ver [ue5_architecture.md](ue5_architecture.md) para o que existe).
+>
 > **Pastas de destino na Unreal Engine:**
 > * `E_DamageType` e `S_WeaponData`: `Content/ChronosEdge/Combat/Data/`
 > * `BPI_TimeAffected`: `Content/ChronosEdge/Core/`
