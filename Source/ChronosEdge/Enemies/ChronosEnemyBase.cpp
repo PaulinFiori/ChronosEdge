@@ -149,7 +149,11 @@ void AChronosEnemyBase::Tick(float DeltaSeconds)
 		if (StaggerRemaining <= TimerTolerance)
 		{
 			StaggerRemaining = 0.0f;
-			CurrentPosture = MaxPosture;
+			// So a postura quebrada volta cheia: um stagger vindo de outra causa nao a restaura.
+			if (CurrentPosture <= 0.0f)
+			{
+				CurrentPosture = MaxPosture;
+			}
 		}
 		if (!IsInterrupted())
 		{
@@ -194,6 +198,7 @@ void AChronosEnemyBase::Tick(float DeltaSeconds)
 	}
 
 	AttackCooldownRemaining = FMath::Max(0.0f, AttackCooldownRemaining - ScaledDelta);
+	UpdateLocomotion(ScaledDelta);
 
 	if (bAutoAttack && AttackCooldownRemaining <= 0.0f)
 	{
@@ -224,8 +229,20 @@ bool AChronosEnemyBase::ApplyDamage(float Damage)
 	}
 
 	TelegraphRemaining = 0.0f;
-	Destroy();
+	StaggerRemaining = 0.0f;
+	PullStunRemaining = 0.0f;
+	bPulled = false;
+	// O hitstop do golpe fatal nao pode congelar o que sobrar do inimigo: o Tick morto nao o encerra.
+	HitstopEndTime = 0.0;
+	CustomTimeDilation = GetChronosScale();
+	HitFlashShell->SetVisibility(false);
+	HandleDeath();
 	return true;
+}
+
+void AChronosEnemyBase::HandleDeath()
+{
+	Destroy();
 }
 
 bool AChronosEnemyBase::ApplyPostureDamage(float Damage)
@@ -245,17 +262,21 @@ bool AChronosEnemyBase::ApplyPostureDamage(float Damage)
 		return false;
 	}
 
-	UChronosCombatFeedbackSubsystem::Show(*this, EChronosFloatingText::Stagger, TEXT("STAGGER"));
-	StaggerRemaining = StaggerDuration;
-	TelegraphRemaining = 0.0f;
-	AttackCooldownRemaining = AttackInterval;
-	StopMoving();
-
+	ApplyStagger(StaggerDuration);
 	if (StaggerRemaining <= 0.0f)
 	{
 		CurrentPosture = MaxPosture;
 	}
 	return true;
+}
+
+void AChronosEnemyBase::ApplyStagger(float Duration)
+{
+	UChronosCombatFeedbackSubsystem::Show(*this, EChronosFloatingText::Stagger, TEXT("STAGGER"));
+	StaggerRemaining = FMath::Max(StaggerRemaining, Duration);
+	TelegraphRemaining = 0.0f;
+	AttackCooldownRemaining = AttackInterval;
+	StopMoving();
 }
 
 bool AChronosEnemyBase::StartTestAttack(AActor* Target)
@@ -286,7 +307,7 @@ bool AChronosEnemyBase::StartPull(const AActor* Puller, float StopDistance, floa
 		Away = Puller->GetActorForwardVector();
 	}
 	FVector Destination;
-	if (!FindPullDestination(Puller->GetActorLocation() + Away * StopDistance, Destination))
+	if (!FindPullDestination(*Puller, Puller->GetActorLocation() + Away * StopDistance, Destination))
 	{
 		return false;
 	}
@@ -310,7 +331,12 @@ bool AChronosEnemyBase::StartPull(const AActor* Puller, float StopDistance, floa
 	return true;
 }
 
-bool AChronosEnemyBase::FindPullDestination(const FVector& Desired, FVector& OutDestination) const
+bool AChronosEnemyBase::CanBePulledFrom(const AActor& Puller, float StopDistance, float MinTravel) const
+{
+	return FVector::Dist2D(Puller.GetActorLocation(), GetActorLocation()) > StopDistance + MinTravel;
+}
+
+bool AChronosEnemyBase::FindPullDestination(const AActor& Puller, const FVector& Desired, FVector& OutDestination) const
 {
 	const UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
 	if (!NavSystem || !NavSystem->GetDefaultNavDataInstance())
@@ -370,8 +396,8 @@ void AChronosEnemyBase::EndPull()
 	bPulled = false;
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->StopMovementImmediately();
-	// Falling: a gravidade assenta no chao e volta a andar.
-	Movement->SetMovementMode(bRestoreNoMovement ? MOVE_None : MOVE_Falling);
+	Movement->SetMovementMode(bRestoreNoMovement ? MOVE_None : GetPullExitMovementMode());
+	OnPullFinished();
 }
 
 void AChronosEnemyBase::FaceTarget(const AActor& Target)

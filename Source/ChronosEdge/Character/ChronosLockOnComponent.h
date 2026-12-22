@@ -6,12 +6,14 @@
 
 class AChronosEnemyBase;
 class APlayerController;
+class USpringArmComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLockOnTargetChanged, AActor*, NewTarget);
 
 /**
  * Trava a mira num AChronosEnemyBase vivo: gira camera e personagem para o alvo enquanto durar.
  * Usa o delta do proprio dono, entao o Chronos (que so desacelera o resto) nao atrasa a camera.
+ * Em alvo aereo (bIsAerialTarget) tambem afasta o SpringArm do dono, se houver um.
  */
 UCLASS(ClassGroup = (ChronosEdge), Blueprintable, meta = (BlueprintSpawnableComponent))
 class CHRONOSEDGE_API UChronosLockOnComponent : public UActorComponent
@@ -55,6 +57,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LockOn|Camera")
 	float MaxCameraPitch = 30.0f;
 
+	/** Somado ao TargetArmLength do SpringArm enquanto o alvo travado for aereo, em cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LockOn|Camera", meta = (ClampMin = "0.0"))
+	float AerialArmExtraLength = 250.0f;
+
+	/** Velocidade com que o SpringArm afasta e volta (0 = na hora). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LockOn|Camera", meta = (ClampMin = "0.0"))
+	float ArmInterpSpeed = 4.0f;
+
 	/** Disparado ao travar, trocar ou soltar (NewTarget nulo). */
 	UPROPERTY(BlueprintAssignable, Category = "LockOn")
 	FOnLockOnTargetChanged OnLockOnTargetChanged;
@@ -91,11 +101,16 @@ private:
 	void StartControlOverride();
 	void StopControlOverride();
 	void RotateTowards(const AActor& Enemy, float DeltaTime);
+	void UpdateCameraArm(float DeltaTime);
 
 	TWeakObjectPtr<AChronosEnemyBase> Target;
 
 	/** Controller com o olhar bloqueado por este componente. */
 	TWeakObjectPtr<APlayerController> OverriddenController;
+
+	/** SpringArm afastado por este componente, e o comprimento que tinha antes. */
+	TWeakObjectPtr<USpringArmComponent> AdjustedArm;
+	float BaseArmLength = 0.0f;
 
 	bool bLocked = false;
 	bool bSavedOrientToMovement = false;

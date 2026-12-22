@@ -9,6 +9,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
 
 UChronosLockOnComponent::UChronosLockOnComponent()
 {
@@ -189,6 +190,7 @@ void UChronosLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 	if (!bLocked)
 	{
+		UpdateCameraArm(DeltaTime); // ainda voltando
 		return;
 	}
 
@@ -205,6 +207,34 @@ void UChronosLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	if (Enemy)
 	{
 		RotateTowards(*Enemy, DeltaTime);
+	}
+	UpdateCameraArm(DeltaTime);
+}
+
+void UChronosLockOnComponent::UpdateCameraArm(float DeltaTime)
+{
+	const AChronosEnemyBase* Enemy = Target.Get();
+	const bool bAerial = bLocked && Enemy && Enemy->bIsAerialTarget;
+
+	USpringArmComponent* Arm = AdjustedArm.Get();
+	if (!Arm)
+	{
+		// So toca no SpringArm a partir do primeiro alvo aereo, e larga quando volta ao normal.
+		Arm = bAerial ? GetOwner()->FindComponentByClass<USpringArmComponent>() : nullptr;
+		if (!Arm)
+		{
+			return;
+		}
+		AdjustedArm = Arm;
+		BaseArmLength = Arm->TargetArmLength;
+	}
+
+	const float Goal = BaseArmLength + (bAerial ? AerialArmExtraLength : 0.0f);
+	Arm->TargetArmLength = FMath::FInterpTo(Arm->TargetArmLength, Goal, DeltaTime, ArmInterpSpeed);
+	if (!bAerial && FMath::IsNearlyEqual(Arm->TargetArmLength, BaseArmLength, 0.5f))
+	{
+		Arm->TargetArmLength = BaseArmLength;
+		AdjustedArm.Reset();
 	}
 }
 
@@ -237,6 +267,11 @@ void UChronosLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		StopControlOverride();
 		bLocked = false;
 		Target.Reset();
+	}
+	if (USpringArmComponent* Arm = AdjustedArm.Get())
+	{
+		Arm->TargetArmLength = BaseArmLength;
+		AdjustedArm.Reset();
 	}
 	Super::EndPlay(EndPlayReason);
 }

@@ -31,6 +31,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI", meta = (ClampMin = "0.0"))
 	float OverheadMaxDistance = 2000.0f;
 
+	/** Alvo aereo: o lock-on afasta a camera enquanto estiver travado nele. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	bool bIsAerialTarget = false;
+
+	/** Falso: o AIController nao move este inimigo pela NavMesh na patrulha. */
+	virtual bool UsesNavPatrol() const { return true; }
+
+	/** Vale a pena puxar: longe o bastante de Puller para o gancho fazer diferenca. */
+	virtual bool CanBePulledFrom(const AActor& Puller, float StopDistance, float MinTravel) const;
+
 	UWidgetComponent* GetOverheadComponent() const { return OverheadComponent; }
 
 	/** Widget sobre a cabeca, ou nulo sem classe definida (o AChronosDebugHUD desenha as barras). */
@@ -157,19 +167,37 @@ protected:
 	/** Fim da telegrafia: o golpe em si. O cooldown ja foi armado. */
 	virtual void ResolveAttack(AActor* Target);
 
-private:
-	void StopMoving();
-	bool FindPullDestination(const FVector& Desired, FVector& OutDestination) const;
-	void UpdatePull(float ScaledDelta);
-	void EndPull();
-	void StartHitFlash();
-	void UpdateFeedback();
-	void UpdateOverhead();
+	/** Chamado a cada Tick em que o inimigo esta livre (sem stagger, puxao ou telegrafia). */
+	virtual void UpdateLocomotion(float ScaledDelta) {}
+
+	/** Onde o puxao termina; Desired fica a StopDistance de Puller. Retorna false se nao ha onde parar. */
+	virtual bool FindPullDestination(const AActor& Puller, const FVector& Desired, FVector& OutDestination) const;
+
+	/** Modo de movimento ao fim do puxao. Falling: a gravidade assenta no chao e volta a andar. */
+	virtual EMovementMode GetPullExitMovementMode() const { return MOVE_Falling; }
+
+	/** Chegada (ou bloqueio) do puxao. */
+	virtual void OnPullFinished() {}
+
+	/** HP zerado: por padrao o ator e destruido na hora. */
+	virtual void HandleDeath();
+
+	/** Cancela o ataque e atordoa por Duration segundos (escala do inimigo), sem encurtar um stagger maior. */
+	void ApplyStagger(float Duration);
+
 	float GetChronosScale() const;
 
 	// Casca em volta do corpo: um overlay na malha animada exigiria um material proprio do projeto.
 	UPROPERTY(VisibleAnywhere, Category = "Combat|Feedback")
 	TObjectPtr<UStaticMeshComponent> HitFlashShell;
+
+private:
+	void StopMoving();
+	void UpdatePull(float ScaledDelta);
+	void EndPull();
+	void StartHitFlash();
+	void UpdateFeedback();
+	void UpdateOverhead();
 
 	// Em Screen space; a classe (WBP_EnemyOverhead) pode ser trocada no Blueprint filho.
 	UPROPERTY(VisibleAnywhere, Category = "UI")

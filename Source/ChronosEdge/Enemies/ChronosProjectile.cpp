@@ -38,6 +38,30 @@ AChronosProjectile::AChronosProjectile()
 	Mesh->SetCastShadow(false);
 }
 
+AChronosProjectile* AChronosProjectile::FireAt(AActor& Shooter, TSubclassOf<AChronosProjectile> ProjectileClass,
+	const AActor& Target, float Damage)
+{
+	if (!ProjectileClass)
+	{
+		return nullptr;
+	}
+
+	/** Distancia a frente do centro onde o projetil nasce, em cm. */
+	constexpr float MuzzleOffset = 60.0f;
+	const FVector Muzzle = Shooter.GetActorLocation() + Shooter.GetActorForwardVector() * MuzzleOffset;
+	const FRotator Aim = (Target.GetActorLocation() - Muzzle).Rotation();
+
+	FActorSpawnParameters Params;
+	Params.Owner = &Shooter;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AChronosProjectile* Projectile = Shooter.GetWorld()->SpawnActor<AChronosProjectile>(ProjectileClass, Muzzle, Aim, Params);
+	if (Projectile)
+	{
+		Projectile->Damage = Damage;
+	}
+	return Projectile;
+}
+
 void AChronosProjectile::BeginPlay()
 {
 	Super::BeginPlay();

@@ -13,9 +13,6 @@ namespace
 {
 	/** Folga acima do PreferredRange para nao ficar ajustando a cada passo do jogador. */
 	constexpr float RangeSlack = 50.0f;
-
-	/** Distancia a frente do centro onde o projetil nasce, em cm. */
-	constexpr float MuzzleOffset = 60.0f;
 }
 
 AChronosEnemyRanged::AChronosEnemyRanged()
@@ -84,22 +81,12 @@ bool AChronosEnemyRanged::GetEngagementDestination(const AActor& Target, FVector
 
 void AChronosEnemyRanged::ResolveAttack(AActor* Target)
 {
-	if (!Target || !ProjectileClass)
+	if (!Target)
 	{
 		return;
 	}
 
-	FaceTarget(*Target);
-
 	// Mira onde o alvo esta agora: o projetil nao persegue, entao da para sair da frente.
-	const FVector Muzzle = GetActorLocation() + GetActorForwardVector() * MuzzleOffset;
-	const FRotator Aim = (Target->GetActorLocation() - Muzzle).Rotation();
-
-	FActorSpawnParameters Params;
-	Params.Owner = this;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (AChronosProjectile* Projectile = GetWorld()->SpawnActor<AChronosProjectile>(ProjectileClass, Muzzle, Aim, Params))
-	{
-		Projectile->Damage = AttackDamage;
-	}
+	FaceTarget(*Target);
+	AChronosProjectile::FireAt(*this, ProjectileClass, *Target, AttackDamage);
 }

@@ -150,7 +150,7 @@ AChronosEnemyBase* UGrappleComponent::FindEnemyPullTarget() const
 	{
 		return !Enemy.IsDead()
 			&& FVector::DistSquared(OwnerLocation, Enemy.GetActorLocation()) <= FMath::Square(GrappleRange)
-			&& FVector::Dist2D(OwnerLocation, Enemy.GetActorLocation()) > EnemyPullStopDistance + PullMinimumTravel
+			&& Enemy.CanBePulledFrom(*Owner, EnemyPullStopDistance, PullMinimumTravel)
 			&& HasLineOfSight(CameraLocation, Enemy);
 	};
 

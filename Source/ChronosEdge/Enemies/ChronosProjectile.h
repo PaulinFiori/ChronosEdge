@@ -19,6 +19,10 @@ class CHRONOSEDGE_API AChronosProjectile : public AActor
 public:
 	AChronosProjectile();
 
+	/** Disparo de inimigo, mirando onde Target esta agora (nao persegue). Retorna o projetil criado. */
+	static AChronosProjectile* FireAt(AActor& Shooter, TSubclassOf<AChronosProjectile> ProjectileClass,
+		const AActor& Target, float Damage);
+
 	/** cm por segundo na escala do projetil. O GDD nao define: valor de prototipo. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile", meta = (ClampMin = "0.0"))
 	float Speed = 1200.0f;

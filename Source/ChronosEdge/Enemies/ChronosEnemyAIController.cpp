@@ -139,6 +139,14 @@ void AChronosEnemyAIController::ScheduleNextMove()
 
 void AChronosEnemyAIController::MoveToNextPatrolPoint()
 {
+	// Quem voa se move sozinho: o path following o puxaria para o chao.
+	const AChronosEnemyBase* Enemy = Cast<AChronosEnemyBase>(GetPawn());
+	if (Enemy && !Enemy->UsesNavPatrol())
+	{
+		ScheduleNextMove();
+		return;
+	}
+
 	UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
 	FNavLocation Destination;
 
