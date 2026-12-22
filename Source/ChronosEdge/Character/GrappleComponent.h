@@ -17,7 +17,7 @@ class CHRONOSEDGE_API UGrappleComponent : public UActorComponent
 public:
 	UGrappleComponent();
 
-	// TODO (Vertical Slice): StaminaCost, GrappleCooldown, tag "Enemy" e reset de dash aéreo
+	// TODO (Vertical Slice): StaminaCost, GrappleCooldown, tag "Enemy"
 
 	/** Alcance maximo do gancho em cm (1800.0 = 18 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grapple", meta = (ClampMin = "0.0"))

@@ -4,6 +4,8 @@
 #include "GameFramework/Character.h"
 #include "ChronosEnemyBase.generated.h"
 
+class UStaticMeshComponent;
+
 /**
  * Classe base dos inimigos comuns (Drone, Atirador, Espadachim).
  * Recebe a tag "Enemy" e e possuida automaticamente por um AChronosEnemyAIController.
@@ -16,10 +18,108 @@ class CHRONOSEDGE_API AChronosEnemyBase : public ACharacter
 public:
 	AChronosEnemyBase();
 
+	/** CustomTimeDilation durante o hitstop. */
+	static constexpr float HitstopTimeDilation = 0.01f;
+
+	/** Duracao do flash ao tomar dano de HP ou de Postura. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Feedback", meta = (ClampMin = "0.0"))
+	float HitFlashDuration = 0.12f;
+
+	/** Congela o inimigo (animacao, movimento, telegrafia e stagger) por Duration segundos. */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Feedback")
+	void ApplyHitstop(float Duration);
+
+	/** Referencia: Espadachim (GDD secao 5.3). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "1.0"))
+	float MaxHealth = 120.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "1.0"))
+	float MaxPosture = 100.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (ClampMin = "0.0"))
+	float StaggerDuration = 2.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Test Attack", meta = (ClampMin = "0.0"))
+	float AttackDamage = 20.0f;
+
+	/** Distancia entre centros para iniciar e acertar o ataque, em cm. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Test Attack", meta = (ClampMin = "0.0"))
+	float AttackRange = 200.0f;
+
+	/** Aviso antes do golpe, em segundos na escala do inimigo. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Test Attack", meta = (ClampMin = "0.0"))
+	float TelegraphDuration = 0.6f;
+
+	/** Pausa entre ataques automaticos, em segundos na escala do inimigo. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Test Attack", meta = (ClampMin = "0.0"))
+	float AttackInterval = 2.0f;
+
+	/** Ataca sozinho quando o jogador esta no alcance (teste na arena). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Test Attack")
+	bool bAutoAttack = true;
+
+	/** Retorna true se este dano matou o inimigo. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool ApplyDamage(float Damage);
+
+	/** Retorna true se este dano iniciou o Stagger. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool ApplyPostureDamage(float Damage);
+
+	/** Comeca a telegrafia de um golpe contra Target. Falha se ocupado, atordoado ou morto. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool StartTestAttack(AActor* Target);
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	float GetHealth() const { return CurrentHealth; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	float GetPosture() const { return CurrentPosture; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsDead() const { return CurrentHealth <= 0.0f; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsStaggered() const { return StaggerRemaining > 0.0f; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsAttacking() const { return TelegraphRemaining > 0.0f; }
+
+	/** True enquanto a casca do flash esta visivel. */
+	bool IsHitFlashing() const;
+
+	virtual void PostInitializeComponents() override;
+	virtual void Tick(float DeltaSeconds) override;
+
 	/** Reaplica o fator de tempo ao controller que assumir o inimigo depois do BeginPlay. */
 	virtual void PossessedBy(AController* NewController) override;
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	void StopMoving();
+	void ResolveAttack();
+	void StartHitFlash();
+	void UpdateFeedback();
+	float GetChronosScale() const;
+
+	// Casca em volta do corpo: um overlay na malha animada exigiria um material proprio do projeto.
+	UPROPERTY(VisibleAnywhere, Category = "Combat|Feedback")
+	TObjectPtr<UStaticMeshComponent> HitFlashShell;
+
+	double HitFlashEndTime = 0.0;
+	double HitstopEndTime = 0.0;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Combat")
+	float CurrentHealth = 120.0f;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Combat")
+	float CurrentPosture = 100.0f;
+
+	float StaggerRemaining = 0.0f;
+	float TelegraphRemaining = 0.0f;
+	float AttackCooldownRemaining = 0.0f;
+	TWeakObjectPtr<AActor> AttackTarget;
 };

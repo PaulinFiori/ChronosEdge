@@ -2,6 +2,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
+#include "Combat/ChronosCombatComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
@@ -129,7 +130,7 @@ AActor* UGrappleComponent::FindBestGrappleTarget() const
 
 bool UGrappleComponent::TryGrapple()
 {
-	// TODO (Vertical Slice): StaminaCost, GrappleCooldown, tag "Enemy" e reset de dash aéreo
+	// TODO (Vertical Slice): StaminaCost, GrappleCooldown e tag "Enemy"
 
 	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
 	if (!OwnerCharacter)
@@ -160,5 +161,10 @@ bool UGrappleComponent::TryGrapple()
 	LaunchVelocity.Z += VerticalBoost;
 
 	OwnerCharacter->LaunchCharacter(LaunchVelocity, true, true);
+
+	if (UChronosCombatComponent* Combat = OwnerCharacter->FindComponentByClass<UChronosCombatComponent>())
+	{
+		Combat->ResetAirDash();
+	}
 	return true;
 }

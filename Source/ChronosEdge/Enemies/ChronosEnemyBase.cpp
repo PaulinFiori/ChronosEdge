@@ -1,18 +1,47 @@
 #include "Enemies/ChronosEnemyBase.h"
 
 #include "Chronos/ChronosTimeSubsystem.h"
+#include "Combat/ChronosCombatComponent.h"
+#include "Combat/ChronosCombatFeedbackSubsystem.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
 #include "Enemies/ChronosEnemyAIController.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+#include "AIController.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 
 namespace
 {
 	const FName EnemyTag(TEXT("Enemy"));
+
+	/** Trecho final da telegrafia desenhado em vermelho. */
+	constexpr float TelegraphWarningTime = 0.2f;
+	constexpr float TimerTolerance = 1.e-4f;
 }
 
 AChronosEnemyBase::AChronosEnemyBase()
 {
 	Tags.Add(EnemyTag);
+
+	// Assets da engine: a esfera basica (100 cm) com um material translucido sem luz.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMaterial(
+		TEXT("/Engine/EngineDebugMaterials/DebugMeshMaterial.DebugMeshMaterial"));
+
+	HitFlashShell = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HitFlashShell"));
+	HitFlashShell->SetupAttachment(GetCapsuleComponent());
+	HitFlashShell->SetStaticMesh(SphereMesh.Object);
+	HitFlashShell->SetMaterial(0, FlashMaterial.Object);
+	HitFlashShell->SetRelativeScale3D(FVector(0.9f, 0.9f, 1.9f));
+	HitFlashShell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HitFlashShell->SetCanEverAffectNavigation(false);
+	HitFlashShell->SetCastShadow(false);
+	HitFlashShell->SetVisibility(false);
 
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	AIControllerClass = AChronosEnemyAIController::StaticClass();
@@ -52,4 +81,224 @@ void AChronosEnemyBase::PossessedBy(AController* NewController)
 	{
 		TimeSubsystem->RegisterActor(this);
 	}
+}
+
+void AChronosEnemyBase::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+	CurrentHealth = MaxHealth;
+	CurrentPosture = MaxPosture;
+}
+
+void AChronosEnemyBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (IsDead())
+	{
+		return;
+	}
+
+	UpdateFeedback();
+	if (HitstopEndTime > 0.0)
+	{
+		return; // congelado
+	}
+
+	// Delta do mundo x fator do subsistema, como na patrulha: DeltaSeconds ja vem dilatado.
+	const float ScaledDelta = GetWorld()->GetDeltaSeconds() * GetChronosScale();
+
+	if (IsStaggered())
+	{
+		StaggerRemaining -= ScaledDelta;
+		if (StaggerRemaining <= TimerTolerance)
+		{
+			StaggerRemaining = 0.0f;
+			CurrentPosture = MaxPosture;
+		}
+		return;
+	}
+
+	if (IsAttacking())
+	{
+		TelegraphRemaining -= ScaledDelta;
+		if (TelegraphRemaining <= TimerTolerance)
+		{
+			TelegraphRemaining = 0.0f;
+			ResolveAttack();
+			return;
+		}
+
+#if ENABLE_DRAW_DEBUG
+		// Esfera que encolhe ate o golpe.
+		const float Alpha = TelegraphDuration > 0.0f ? TelegraphRemaining / TelegraphDuration : 0.0f;
+		DrawDebugSphere(GetWorld(), GetActorLocation(), 60.0f + 80.0f * Alpha, 16,
+			TelegraphRemaining <= TelegraphWarningTime ? FColor::Red : FColor::Yellow);
+#endif
+		return;
+	}
+
+	AttackCooldownRemaining = FMath::Max(0.0f, AttackCooldownRemaining - ScaledDelta);
+
+	if (bAutoAttack && AttackCooldownRemaining <= 0.0f)
+	{
+		const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+		APawn* Player = PlayerController ? PlayerController->GetPawn() : nullptr;
+		if (Player && FVector::Dist(GetActorLocation(), Player->GetActorLocation()) <= AttackRange)
+		{
+			StartTestAttack(Player);
+		}
+	}
+}
+
+bool AChronosEnemyBase::ApplyDamage(float Damage)
+{
+	if (IsDead() || Damage <= 0.0f)
+	{
+		return false;
+	}
+
+	const float Dealt = FMath::Min(Damage, CurrentHealth);
+	CurrentHealth -= Dealt;
+	UChronosCombatFeedbackSubsystem::Show(*this, EChronosFloatingText::Damage,
+		FString::Printf(TEXT("-%d"), FMath::RoundToInt(Dealt)));
+	StartHitFlash();
+	if (!IsDead())
+	{
+		return false;
+	}
+
+	TelegraphRemaining = 0.0f;
+	Destroy();
+	return true;
+}
+
+bool AChronosEnemyBase::ApplyPostureDamage(float Damage)
+{
+	if (IsDead() || IsStaggered() || Damage <= 0.0f)
+	{
+		return false;
+	}
+
+	const float Dealt = FMath::Min(Damage, CurrentPosture);
+	CurrentPosture -= Dealt;
+	UChronosCombatFeedbackSubsystem::Show(*this, EChronosFloatingText::Posture,
+		FString::Printf(TEXT("-%d"), FMath::RoundToInt(Dealt)));
+	StartHitFlash();
+	if (CurrentPosture > 0.0f)
+	{
+		return false;
+	}
+
+	UChronosCombatFeedbackSubsystem::Show(*this, EChronosFloatingText::Stagger, TEXT("STAGGER"));
+	StaggerRemaining = StaggerDuration;
+	TelegraphRemaining = 0.0f;
+	AttackCooldownRemaining = AttackInterval;
+	StopMoving();
+
+	if (StaggerRemaining <= 0.0f)
+	{
+		CurrentPosture = MaxPosture;
+	}
+	return true;
+}
+
+bool AChronosEnemyBase::StartTestAttack(AActor* Target)
+{
+	if (!IsValid(Target) || IsDead() || IsStaggered() || IsAttacking())
+	{
+		return false;
+	}
+
+	AttackTarget = Target;
+	TelegraphRemaining = FMath::Max(TelegraphDuration, UE_KINDA_SMALL_NUMBER);
+	StopMoving();
+
+	const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+	SetActorRotation(FRotator(0.0f, ToTarget.Rotation().Yaw, 0.0f));
+	return true;
+}
+
+void AChronosEnemyBase::StopMoving()
+{
+	if (AAIController* AIController = Cast<AAIController>(GetController()))
+	{
+		AIController->StopMovement();
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+}
+
+void AChronosEnemyBase::ResolveAttack()
+{
+	AttackCooldownRemaining = AttackInterval;
+
+	const AActor* Target = AttackTarget.Get();
+	if (!Target || FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > AttackRange)
+	{
+		return; // o alvo saiu do alcance durante a telegrafia
+	}
+
+	if (UChronosCombatComponent* Combat = Target->FindComponentByClass<UChronosCombatComponent>())
+	{
+		Combat->ReceiveHit(AttackDamage, this);
+	}
+}
+
+void AChronosEnemyBase::ApplyHitstop(float Duration)
+{
+	if (Duration <= 0.0f || IsDead())
+	{
+		return;
+	}
+
+	HitstopEndTime = FMath::Max(HitstopEndTime, GetWorld()->GetTimeSeconds() + Duration);
+	CustomTimeDilation = HitstopTimeDilation;
+}
+
+void AChronosEnemyBase::StartHitFlash()
+{
+	if (HitFlashDuration <= 0.0f)
+	{
+		return;
+	}
+
+	if (!Cast<UMaterialInstanceDynamic>(HitFlashShell->GetMaterial(0)))
+	{
+		if (UMaterialInstanceDynamic* Material = HitFlashShell->CreateDynamicMaterialInstance(0))
+		{
+			Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 1.0f, 1.0f, 0.6f));
+		}
+	}
+
+	HitFlashEndTime = GetWorld()->GetTimeSeconds() + HitFlashDuration;
+	HitFlashShell->SetVisibility(true);
+}
+
+bool AChronosEnemyBase::IsHitFlashing() const
+{
+	return HitFlashShell->IsVisible();
+}
+
+void AChronosEnemyBase::UpdateFeedback()
+{
+	// Tempo do mundo: flash e hitstop nao esticam com o Chronos.
+	const double Now = GetWorld()->GetTimeSeconds() + TimerTolerance;
+
+	if (HitFlashEndTime > 0.0 && Now >= HitFlashEndTime)
+	{
+		HitFlashEndTime = 0.0;
+		HitFlashShell->SetVisibility(false);
+	}
+
+	if (HitstopEndTime > 0.0 && Now >= HitstopEndTime)
+	{
+		HitstopEndTime = 0.0;
+		CustomTimeDilation = GetChronosScale();
+	}
+}
+
+float AChronosEnemyBase::GetChronosScale() const
+{
+	const UChronosTimeSubsystem* TimeSubsystem = GetWorld()->GetSubsystem<UChronosTimeSubsystem>();
+	return TimeSubsystem ? TimeSubsystem->GetTimeScaleFor(this) : 1.0f;
 }

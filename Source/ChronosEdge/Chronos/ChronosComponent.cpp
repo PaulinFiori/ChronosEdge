@@ -30,7 +30,8 @@ void UChronosComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UChronosComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	AdvanceChronos(DeltaTime);
+	// Delta do mundo: o hitstop dilata o dono e nao pode pausar o dreno.
+	AdvanceChronos(GetWorld()->GetDeltaSeconds());
 }
 
 bool UChronosComponent::TryActivate()

@@ -1,6 +1,7 @@
 #include "Enemies/ChronosEnemyAIController.h"
 
 #include "Chronos/ChronosTimeSubsystem.h"
+#include "Enemies/ChronosEnemyBase.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "NavigationSystem.h"
@@ -29,6 +30,13 @@ void AChronosEnemyAIController::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	if (!bIsWaiting)
+	{
+		return;
+	}
+
+	// A patrulha espera enquanto o inimigo ataca ou esta atordoado.
+	const AChronosEnemyBase* Enemy = Cast<AChronosEnemyBase>(GetPawn());
+	if (Enemy && (Enemy->IsAttacking() || Enemy->IsStaggered()))
 	{
 		return;
 	}

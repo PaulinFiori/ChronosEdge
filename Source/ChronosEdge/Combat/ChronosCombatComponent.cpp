@@ -1,0 +1,246 @@
+#include "Combat/ChronosCombatComponent.h"
+
+#include "Chronos/ChronosComponent.h"
+#include "Combat/ChronosCombatFeedbackSubsystem.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Enemies/ChronosEnemyBase.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+namespace
+{
+	/** Folga para o erro de ponto flutuante do relogio do mundo. */
+	constexpr double TimeTolerance = 1.e-4;
+}
+
+UChronosCombatComponent::UChronosCombatComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	bWantsInitializeComponent = true;
+}
+
+void UChronosCombatComponent::InitializeComponent()
+{
+	Super::InitializeComponent();
+	CurrentHealth = MaxHealth;
+	CurrentStamina = MaxStamina;
+}
+
+void UChronosCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (bInHitstop && Now() >= HitstopEndTime - TimeTolerance)
+	{
+		EndHitstop();
+	}
+
+	// So conta a parte do frame que ja passou da pausa. Usa o delta do mundo, nao o dilatado.
+	const double SinceDelay = Now() - LastStaminaSpendTime - StaminaRegenDelay;
+	const double RegenSeconds = FMath::Min<double>(GetWorld()->GetDeltaSeconds(), SinceDelay);
+	if (RegenSeconds > 0.0)
+	{
+		CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + StaminaRegenPerSecond * static_cast<float>(RegenSeconds));
+	}
+}
+
+bool UChronosCombatComponent::LightAttack()
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || !TrySpendStamina(LightAttackStaminaCost))
+	{
+		return false;
+	}
+
+	const FVector Start = Owner->GetActorLocation();
+	const FVector End = Start + Owner->GetActorForwardVector() * FMath::Max(0.0f, AttackRange - AttackRadius);
+
+	TArray<FHitResult> Hits;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ChronosLightAttack), false, Owner);
+	GetWorld()->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackRadius), QueryParams);
+
+	AChronosEnemyBase* Target = nullptr;
+	for (const FHitResult& Hit : Hits)
+	{
+		AChronosEnemyBase* Enemy = Cast<AChronosEnemyBase>(Hit.GetActor());
+		if (Enemy && !Enemy->IsDead()
+			&& (!Target || FVector::DistSquared(Start, Enemy->GetActorLocation()) < FVector::DistSquared(Start, Target->GetActorLocation())))
+		{
+			Target = Enemy;
+		}
+	}
+
+	return ApplyLightHit(Target);
+}
+
+bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
+{
+	if (!IsValid(Target) || Target->IsDead())
+	{
+		return false;
+	}
+
+	const bool bCombo = IsWindowOpen(LastComboHitTime, ComboWindow);
+	LastComboHitTime = Now();
+
+	if (bCombo)
+	{
+		Report(EChronosCombatEvent::ComboHit);
+		UChronosCombatFeedbackSubsystem::Show(*Target, EChronosFloatingText::Combo, TEXT("COMBO!"));
+		GainChronos(EChronosGainSource::ComboHit);
+	}
+
+	DamagePosture(*Target, LightPostureDamage);
+	ApplyHitstop(HitstopDuration, Target);
+
+	if (Target->ApplyDamage(LightAttackDamage * (bCombo ? ComboDamageMultiplier : 1.0f)))
+	{
+		Report(EChronosCombatEvent::Execution);
+		GainChronos(EChronosGainSource::Execution);
+	}
+	return true;
+}
+
+void UChronosCombatComponent::StartParry()
+{
+	ParryStartTime = Now();
+	DodgeStartTime = Never;
+}
+
+bool UChronosCombatComponent::Dodge()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const bool bInAir = Character && Character->GetCharacterMovement()->IsFalling();
+
+	if (bInAir)
+	{
+		// Sem janela perfeita: o GDD so a define para a esquiva no chao.
+		if (!bAirDashAvailable || !TrySpendStamina(AirDashStaminaCost))
+		{
+			return false;
+		}
+		bAirDashAvailable = false;
+		return true;
+	}
+
+	if (!TrySpendStamina(GroundDodgeStaminaCost))
+	{
+		return false;
+	}
+	DodgeStartTime = Now();
+	ParryStartTime = Never;
+	return true;
+}
+
+EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnemyBase* Attacker)
+{
+	if (IsWindowOpen(ParryStartTime, bUseWindowAssist ? AssistParryWindow : ParryWindow))
+	{
+		Report(EChronosCombatEvent::PerfectParry);
+		GainChronos(EChronosGainSource::PerfectParry);
+		if (IsValid(Attacker))
+		{
+			UChronosCombatFeedbackSubsystem::Show(*Attacker, EChronosFloatingText::Parry, TEXT("PARRY!"));
+			DamagePosture(*Attacker, ParryPostureDamage);
+		}
+		ApplyHitstop(ParryHitstopDuration, Attacker);
+		return EChronosHitResult::Parried;
+	}
+
+	if (IsWindowOpen(DodgeStartTime, bUseWindowAssist ? AssistDodgeWindow : DodgeWindow))
+	{
+		Report(EChronosCombatEvent::PerfectDodge);
+		GainChronos(EChronosGainSource::PerfectDodge);
+		return EChronosHitResult::PerfectDodged;
+	}
+
+	CurrentHealth = FMath::Max(0.0f, CurrentHealth - FMath::Max(0.0f, Damage));
+	Report(EChronosCombatEvent::Damaged);
+	return EChronosHitResult::Damaged;
+}
+
+double UChronosCombatComponent::Now() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetTimeSeconds() : 0.0;
+}
+
+float UChronosCombatComponent::TimeSince(double Time) const
+{
+	return static_cast<float>(Now() - Time);
+}
+
+bool UChronosCombatComponent::IsWindowOpen(double StartTime, float Window) const
+{
+	return Now() - StartTime <= Window + TimeTolerance;
+}
+
+bool UChronosCombatComponent::TrySpendStamina(float Cost)
+{
+	if (Cost <= 0.0f)
+	{
+		return true;
+	}
+	if (CurrentStamina < Cost)
+	{
+		return false;
+	}
+
+	CurrentStamina -= Cost;
+	LastStaminaSpendTime = Now();
+	return true;
+}
+
+void UChronosCombatComponent::DamagePosture(AChronosEnemyBase& Enemy, float Amount)
+{
+	if (Enemy.ApplyPostureDamage(Amount))
+	{
+		LastStaggerTime = Now();
+		OnCombatEvent.Broadcast(EChronosCombatEvent::Stagger);
+	}
+}
+
+void UChronosCombatComponent::GainChronos(EChronosGainSource Source) const
+{
+	// A trava de ganho com o Chronos ligado fica no proprio UChronosComponent.
+	if (UChronosComponent* Chronos = GetOwner() ? GetOwner()->FindComponentByClass<UChronosComponent>() : nullptr)
+	{
+		Chronos->AddChronosFromSource(Source);
+	}
+}
+
+void UChronosCombatComponent::Report(EChronosCombatEvent Event)
+{
+	LastEvent = Event;
+	LastEventTime = Now();
+	OnCombatEvent.Broadcast(Event);
+}
+
+void UChronosCombatComponent::ApplyHitstop(float Duration, AChronosEnemyBase* Enemy)
+{
+	if (Duration <= 0.0f || !GetOwner())
+	{
+		return;
+	}
+
+	bInHitstop = true;
+	HitstopEndTime = FMath::Max(HitstopEndTime, Now() + Duration);
+	GetOwner()->CustomTimeDilation = AChronosEnemyBase::HitstopTimeDilation;
+
+	if (IsValid(Enemy) && !Enemy->IsDead())
+	{
+		Enemy->ApplyHitstop(Duration);
+	}
+}
+
+void UChronosCombatComponent::EndHitstop()
+{
+	bInHitstop = false;
+
+	const UChronosComponent* Chronos = GetOwner()->FindComponentByClass<UChronosComponent>();
+	GetOwner()->CustomTimeDilation = Chronos && Chronos->IsChronosActive() ? Chronos->PlayerTimeDilation : 1.0f;
+}
