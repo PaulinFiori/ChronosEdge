@@ -385,6 +385,15 @@ void AChronosPlayerCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 	CombatComponent->OnPlayerDied.AddUniqueDynamic(this, &AChronosPlayerCharacter::HandlePlayerDied);
+	CombatComponent->OnFeedbackCue.AddUniqueDynamic(this, &AChronosPlayerCharacter::HandleCombatCue);
+}
+
+void AChronosPlayerCharacter::HandleCombatCue(EChronosFeedbackCue Cue, FVector Location)
+{
+	if (Cue == EChronosFeedbackCue::Dodge && DodgeMontage)
+	{
+		PlayAnimMontage(DodgeMontage);
+	}
 }
 
 void AChronosPlayerCharacter::HandlePlayerDied()
@@ -393,6 +402,11 @@ void AChronosPlayerCharacter::HandlePlayerDied()
 	LockOnComponent->Unlock();
 	ChronosComponent->DeactivateChronos();
 	StopJumping();
+	StopCrouch();
+	if (DeathMontage)
+	{
+		PlayAnimMontage(DeathMontage);
+	}
 
 	// A queda continua se morrer no ar; so o movimento horizontal, o comando e a camera param.
 	UCharacterMovementComponent* Movement = GetCharacterMovement();

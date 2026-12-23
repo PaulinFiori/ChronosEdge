@@ -18,7 +18,11 @@
 | `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
 | `Tests/` | — | 68 testes de automação (`ChronosEdge.*`) |
 
-`BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons e efeitos.
+`BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons, efeitos, a malha e as animações.
+
+**Visual do jogador** (`Content/ChronosEdge/Characters/Player/`): `SKM_Player` (180 cm, esqueleto Mixamo, socket `HandGrip_R` em `RightHand`) e `ABP_Player`, cópia adaptada do `ABP_Unarmed` sem o Control Rig de pés, com o estado `Crouch` (parado e 4 direções; o braço da arma fica na pose de Idle). `DodgeMontage` toca na esquiva e `DeathMontage` na morte.
+
+Fontes em `SourceAssets/Characters/`. Para importar outra animação do Mixamo, passe antes pelo `scale_fbx.py` (escala 1,8 nos vértices e ossos; ver o cabeçalho) e zere o deslocamento horizontal do `Hips`. O `scale_fbx.py` também põe em primeiro o canal de UV para o qual a textura do Tripo foi feita. No retargeter, a op `Root Motion` fica desligada porque o `Hips` é o osso raiz.
 
 ---
 
@@ -50,7 +54,7 @@ As janelas são controladas por código, não por `AnimNotifyState`.
 * **Gancho:** alcance `18 m`, 15 de stamina. Lança o jogador até o ponto de ancoragem ou puxa o inimigo.
 * **Hitstop:** `0.04 s` no leve, `0.08 s` no pesado e no parry.
 
-Outros controles: `E` Chronos, `Q` troca de arma, botão esquerdo ataca (soltar rápido = leve; segurar 0,3 s = pesado, `HeavyHoldTime`), segurar `C` agacha (50% da velocidade, `CrouchSpeedScale`; atacar, esquivar, pular e gancho levantam; ainda sem animação), `Tab`/botão do meio lock-on, scroll troca de alvo, `P`/`Esc` pausa, `R` reinicia depois da morte, `K` enche o Chronos (fora de Shipping). O input é Enhanced Input criado em C++ (`CreateTestInput`), sem assets `IA_`/`IMC_` próprios.
+Outros controles: `E` Chronos, `Q` troca de arma, botão esquerdo ataca (soltar rápido = leve; segurar 0,3 s = pesado, `HeavyHoldTime`), segurar `C` agacha (50% da velocidade, `CrouchSpeedScale`; atacar, esquivar, pular e gancho levantam), `Tab`/botão do meio lock-on, scroll troca de alvo, `P`/`Esc` pausa, `R` reinicia depois da morte, `K` enche o Chronos (fora de Shipping). O input é Enhanced Input criado em C++ (`CreateTestInput`), sem assets `IA_`/`IMC_` próprios.
 
 ---
 
@@ -109,7 +113,7 @@ O `AChronosDebugHUD` (definido no GameMode) continua desenhando o que não tem w
 
 * Arena de teste: `Content/ChronosEdge/Maps/L_Arena_DistritoSuspenso` (4 Espadachins, 1 Atirador, 1 Drone, 7 pontos de gancho). É o mapa inicial do Editor; o `GameDefaultMap` ainda é o do template.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada ou ondas. A arena serve só para testar o combate.
-* Ainda não implementados: fusão de armas, animações de ataque próprias para cada arma, maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
+* Ainda não implementados: fusão de armas, animações de ataque próprias para cada arma e etapa do combo (hoje todos usam o mesmo golpe de cima para baixo, com o punho corrigido na cópia `A_Player_Attack_Downward`), maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
 
 ---
 

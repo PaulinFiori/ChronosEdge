@@ -3,9 +3,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "InputCoreTypes.h"
+#include "Feedback/ChronosFeedbackCue.h"
 #include "TimerManager.h"
 #include "ChronosPlayerCharacter.generated.h"
 
+class UAnimMontage;
 class UChronosCombatComponent;
 class UChronosComponent;
 class UChronosCrystalComponent;
@@ -132,6 +134,14 @@ public:
 	UChronosPauseMenuWidget* GetPauseMenuWidget() const { return PauseMenuWidget; }
 	UChronosDeathScreenWidget* GetDeathScreenWidget() const { return DeathScreenWidget; }
 
+	/** Tocada em toda esquiva ou dash aereo que sai. Opcional. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Animation")
+	TObjectPtr<UAnimMontage> DodgeMontage;
+
+	/** Tocada na morte; a montagem nao deve sair sozinha (Enable Auto Blend Out desligado). Opcional. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Animation")
+	TObjectPtr<UAnimMontage> DeathMontage;
+
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void PostInitializeComponents() override;
 
@@ -159,6 +169,9 @@ private:
 	UFUNCTION()
 	void HandlePlayerDied();
 	void DebugFillChronosInput();
+	/** Toca a montagem da esquiva. */
+	UFUNCTION()
+	void HandleCombatCue(EChronosFeedbackCue Cue, FVector Location);
 	/** A carga completou: solta o pesado assim que o swing anterior permitir. */
 	void ReleaseChargedAttack();
 	void HeavyAttackInput();
