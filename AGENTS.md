@@ -47,7 +47,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
   * Responsabilidades separadas em componentes: `UChronosCombatComponent` (HP, stamina, janelas, dash), `UChronosComponent`, `UChronosLockOnComponent`, `UGrappleComponent`, `UChronosFeedbackComponent`.
   * Detalhes em **[Docs/ue5_architecture.md](Docs/ue5_architecture.md)**.
 * **Build (Linux):** com o Editor fechado, usar `-NoUBA`. Comandos em `Docs/ue5_architecture.md`, seção 9.
-* **Testes:** 74 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
+* **Testes:** 75 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
 
 ---
 

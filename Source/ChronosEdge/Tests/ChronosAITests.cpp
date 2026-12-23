@@ -7,6 +7,9 @@
 #include "Combat/ChronosCombatComponent.h"
 #include "Enemies/ChronosEnemyAIController.h"
 #include "Enemies/ChronosEnemyRanged.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Enemies/ChronosProjectile.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -156,6 +159,24 @@ bool FAIPauseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Leash espera o ataque terminar"), W.Controller->IsChasing());
 	W.Advance(600);
 	TestFalse(TEXT("Depois do ataque, leash"), W.Controller->IsChasing());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRangedBodyTest, "ChronosEdge.Enemies.RangedBody", AITestFlags)
+bool FRangedBodyTest::RunTest(const FString& Parameters)
+{
+	FAIWorld W(AChronosEnemyRanged::StaticClass(), 2000.0f);
+	const AChronosEnemyRanged* Enemy = GetDefault<AChronosEnemyRanged>();
+	UStaticMeshComponent* Body = Enemy->GetBodyComponent();
+	if (!TestNotNull(TEXT("Malha do Bottington"), Body->GetStaticMesh().Get()))
+	{
+		return false;
+	}
+
+	const FBox Bounds = Body->GetStaticMesh()->GetBoundingBox();
+	TestEqual(TEXT("Pes na base da capsula"),
+		Body->GetRelativeLocation().Z + Bounds.Min.Z * AChronosEnemyRanged::BodyScale,
+		-static_cast<double>(Enemy->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), 0.1);
 	return true;
 }
 

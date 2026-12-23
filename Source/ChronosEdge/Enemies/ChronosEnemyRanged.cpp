@@ -6,7 +6,6 @@
 #include "Enemies/ChronosProjectile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -23,17 +22,30 @@ AChronosEnemyRanged::AChronosEnemyRanged()
 	AttackRange = 900.0f;
 	ProjectileClass = AChronosProjectile::StaticClass();
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Engine/EngineDebugMaterials/DebugMeshMaterial.DebugMeshMaterial"));
+	GetCapsuleComponent()->InitCapsuleSize(50.0f, 88.0f);
 
-	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
-	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
-	PlaceholderBody->SetStaticMesh(CylinderMesh.Object);
-	PlaceholderBody->SetMaterial(0, Material.Object);
-	PlaceholderBody->SetRelativeScale3D(FVector(0.6f, 0.6f, 1.7f));
-	PlaceholderBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PlaceholderBody->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Closed(TEXT("/Game/LowerSector_Mod/Models/Bot/SM_Bottington"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Open(TEXT("/Game/LowerSector_Mod/Models/Bot/SM_Bottington2"));
+	ClosedMesh = Closed.Object;
+	FiringMesh = Open.Object;
+
+	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(GetCapsuleComponent());
+	Body->SetStaticMesh(ClosedMesh);
+	Body->SetRelativeScale3D(FVector(BodyScale));
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->SetCanEverAffectNavigation(false);
+	if (ClosedMesh)
+	{
+		// A frente da malha e o +Y dela.
+		const FRotator Facing(0.0f, -90.0f, 0.0f);
+		Body->SetRelativeRotation(Facing);
+		// Centrado na capsula, com os pes na base dela, qualquer que seja o pivo da malha.
+		const FBox Bounds = ClosedMesh->GetBoundingBox();
+		const FVector Center = Facing.RotateVector(Bounds.GetCenter() * BodyScale);
+		Body->SetRelativeLocation(FVector(-Center.X, -Center.Y,
+			-GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() - Bounds.Min.Z * BodyScale));
+	}
 }
 
 void AChronosEnemyRanged::BeginPlay()
@@ -42,11 +54,18 @@ void AChronosEnemyRanged::BeginPlay()
 
 	if (GetMesh()->GetSkeletalMeshAsset())
 	{
-		PlaceholderBody->SetVisibility(false);
+		Body->SetVisibility(false);
 	}
-	else if (UMaterialInstanceDynamic* Dynamic = PlaceholderBody->CreateDynamicMaterialInstance(0))
+}
+
+void AChronosEnemyRanged::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	UStaticMesh* Wanted = IsAttacking() ? FiringMesh : ClosedMesh;
+	if (!IsDead() && Wanted && Body->GetStaticMesh() != Wanted)
 	{
-		Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.15f, 0.25f, 0.8f, 1.0f));
+		Body->SetStaticMesh(Wanted);
 	}
 }
 

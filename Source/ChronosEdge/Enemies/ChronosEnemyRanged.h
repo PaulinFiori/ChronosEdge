@@ -29,6 +29,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Ranged")
 	TSubclassOf<AChronosProjectile> ProjectileClass;
 
+	/** Tamanho do Bottington em relacao a malha original (300 cm de altura). */
+	static constexpr float BodyScale = 0.55f;
+
+	class UStaticMeshComponent* GetBodyComponent() const { return Body; }
+
+	virtual void Tick(float DeltaSeconds) override;
 	virtual bool GetEngagementDestination(const AActor& Target, FVector& OutDestination) override;
 
 protected:
@@ -36,9 +42,16 @@ protected:
 	virtual void ResolveAttack(AActor* Target) override;
 
 private:
-	/** Corpo provisorio (cilindro da engine), escondido se um Blueprint filho der uma SkeletalMesh. */
+	/** Robo Bottington (pacote LowerSector_Mod), escondido se um Blueprint filho der uma SkeletalMesh. */
 	UPROPERTY(VisibleAnywhere, Category = "Combat|Ranged")
-	TObjectPtr<class UStaticMeshComponent> PlaceholderBody;
+	TObjectPtr<class UStaticMeshComponent> Body;
+
+	/** Tampa fechada, e aberta durante a telegrafia do tiro. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged")
+	TObjectPtr<class UStaticMesh> ClosedMesh;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Ranged")
+	TObjectPtr<class UStaticMesh> FiringMesh;
 
 	/** Recuando: so para ao voltar perto do PreferredRange, nao ao cruzar o RetreatRange. */
 	bool bIsRetreating = false;

@@ -16,7 +16,7 @@
 | `Enemies/` | `AChronosEnemyBase`, `AChronosEnemyRanged`, `AChronosEnemyDrone`, `AChronosProjectile`, `AChronosEnemyAIController` | Inimigos e IA |
 | `Feedback/` | `UChronosFeedbackComponent`, `UChronosCameraShake`, `EChronosFeedbackCue` | Tremor, som e VFX |
 | `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
-| `Tests/` | — | 68 testes de automação (`ChronosEdge.*`) |
+| `Tests/` | — | 75 testes de automação (`ChronosEdge.*`) |
 
 `BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons, efeitos, a malha e as animações.
 
@@ -72,7 +72,7 @@ Outros controles: `E` Chronos, `Q` troca de arma, botão esquerdo ataca (soltar 
 | Inimigo | Classe | HP | Dano | Observação |
 | :--- | :--- | :---: | :---: | :--- |
 | Espadachim | `BP_EnemyDummy` (filho de `AChronosEnemyBase`) | 120 | 20 | Corpo a corpo, pode ser aparado |
-| Atirador | `AChronosEnemyRanged` | 80 | 15 | Mantém distância e dispara `AChronosProjectile` |
+| Atirador | `AChronosEnemyRanged` | 80 | 15 | Mantém distância e dispara `AChronosProjectile`. Visual: `SM_Bottington` (LowerSector_Mod) a 55%, com a tampa aberta (`SM_Bottington2`) na telegrafia; sem animação das pernas |
 | Drone Aéreo | `AChronosEnemyDrone` | 60 | 12 | Voa, atira; puxado pelo gancho, desce e entra em Stagger |
 
 Projéteis não podem ser aparados. A IA é o `AChronosEnemyAIController` (patrulha, aggro e leash), sem StateTree por enquanto. O Chefe ainda não existe.
