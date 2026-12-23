@@ -32,6 +32,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
 * **Inimigos:** Espadachim (`BP_EnemyDummy`), Atirador (`AChronosEnemyRanged`), Drone Aéreo (`AChronosEnemyDrone`). Lock-on em alvo aéreo afasta o `SpringArm`. Chefe ainda não existe.
 * **Armas:** `UChronosWeaponComponent` (2 slots, troca em `Q` ou botão lateral do mouse) com `DA_Weapon_Katana` e `DA_Weapon_Martelo` no `HandGrip_R`. Todos os golpes das duas armas usam o golpe de cima para baixo (`AM_Player_Attack_Light` e `AM_Player_Hammer_Heavy`).
 * **Jogador:** malha do Tripo com esqueleto Mixamo em `Content/ChronosEdge/Characters/Player/` (`SKM_Player`, `ABP_Player`, agachar incluído). As animações do Manny foram adaptadas em `Animations/Retarget/`.
+* **Espadachim:** malha Mixamo com `ABP_Enemy`, katana e montages de golpe, dano, stagger e morte em `Content/ChronosEdge/Characters/Enemy/`.
 * **Cristais:** `UChronosCrystalComponent` no jogador e `DA_Crystal_*` (`Combat/Crystals/`). Nenhum começa equipado (Forjas ainda não existem). O Vermelho só age em inimigos com `bHasShield`, e nenhum tem.
 * **Game feel:** tremor de câmera procedural, golpe pesado (segurar o botão esquerdo) com Postura e finalizador, *hit flash* (`M_ChronosHitFlash`), VFX (`NS_HitImpact`, `NS_ParrySpark`), sons placeholder (incluindo `DodgeSound`), dash direcional. A Esquiva Perfeita vale na origem do dash, onde fica o rastro visual (`AChronosAfterimage`, `M_ChronosAfterimage`), destacado em dourado quando ela acontece.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada/ondas. Não propor nem implementar esse loop.
@@ -47,7 +48,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
   * Responsabilidades separadas em componentes: `UChronosCombatComponent` (HP, stamina, janelas, dash), `UChronosComponent`, `UChronosLockOnComponent`, `UGrappleComponent`, `UChronosFeedbackComponent`.
   * Detalhes em **[Docs/ue5_architecture.md](Docs/ue5_architecture.md)**.
 * **Build (Linux):** com o Editor fechado, usar `-NoUBA`. Comandos em `Docs/ue5_architecture.md`, seção 9.
-* **Testes:** 75 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
+* **Testes:** 76 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
 
 ---
 

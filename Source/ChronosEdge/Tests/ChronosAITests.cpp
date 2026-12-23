@@ -10,6 +10,9 @@
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Enemies/ChronosProjectile.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -159,6 +162,44 @@ bool FAIPauseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Leash espera o ataque terminar"), W.Controller->IsChasing());
 	W.Advance(600);
 	TestFalse(TEXT("Depois do ataque, leash"), W.Controller->IsChasing());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSwordsmanBodyTest, "ChronosEdge.Enemies.SwordsmanBody", AITestFlags)
+bool FSwordsmanBodyTest::RunTest(const FString& Parameters)
+{
+	UClass* Class = LoadClass<AChronosEnemyBase>(nullptr,
+		TEXT("/Game/ChronosEdge/Enemies/BP_EnemyDummy.BP_EnemyDummy_C"));
+	if (!TestNotNull(TEXT("BP_EnemyDummy"), Class))
+	{
+		return false;
+	}
+	FAIWorld W(Class, 2000.0f);
+	const AChronosEnemyBase* Enemy = GetDefault<AChronosEnemyBase>(Class);
+	USkeletalMesh* Mesh = Enemy->GetMesh()->GetSkeletalMeshAsset();
+	if (!TestNotNull(TEXT("Malha do Espadachim"), Mesh))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Malha nova"), Mesh->GetName(), FString(TEXT("SKM_Enemy")));
+	const FBoxSphereBounds Bounds = Mesh->GetBounds();
+	const float Feet = Enemy->GetMesh()->GetRelativeLocation().Z + Bounds.Origin.Z - Bounds.BoxExtent.Z;
+	TestNearlyEqual(TEXT("Pes na base da capsula"), Feet,
+		-Enemy->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() - UCharacterMovementComponent::MIN_FLOOR_DIST, 1.0f);
+	TestNotNull(TEXT("Katana"), Enemy->GetWeaponComponent()->GetStaticMesh().Get());
+	TestTrue(TEXT("Socket da mao"), Enemy->GetMesh()->DoesSocketExist(TEXT("HandGrip_R")));
+	TestTrue(TEXT("Montages"), Enemy->AttackMontage && Enemy->HitReactMontage && Enemy->StaggerMontage
+		&& Enemy->DeathMontage);
+	TestEqual(TEXT("Katana presa na mao"), W.Enemy->GetWeaponComponent()->GetAttachSocketName(),
+		FName(TEXT("HandGrip_R")));
+
+	// Morte: o corpo fica para a animacao, sem colisao, e some depois.
+	TestTrue(TEXT("Morre"), W.Enemy->ApplyDamage(W.Enemy->MaxHealth));
+	TestTrue(TEXT("Corpo permanece"), IsValid(W.Enemy));
+	TestEqual(TEXT("Corpo sem colisao"), W.Enemy->GetCapsuleComponent()->GetCollisionEnabled(),
+		ECollisionEnabled::NoCollision);
+	W.Advance(4000);
+	TestFalse(TEXT("Corpo removido"), IsValid(W.Enemy));
 	return true;
 }
 

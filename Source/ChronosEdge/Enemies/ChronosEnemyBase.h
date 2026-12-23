@@ -4,10 +4,12 @@
 #include "GameFramework/Character.h"
 #include "ChronosEnemyBase.generated.h"
 
+class UAnimMontage;
 class UChronosEnemyOverheadWidget;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
+class UStaticMeshComponent;
 class UWidgetComponent;
 
 /**
@@ -48,6 +50,33 @@ public:
 	virtual bool CanBePulledFrom(const AActor& Puller, float StopDistance, float MinTravel) const;
 
 	UWidgetComponent* GetOverheadComponent() const { return OverheadComponent; }
+
+	/** Arma na mao (socket HandGrip_R da malha). Sem StaticMesh, nao mostra nada. */
+	UStaticMeshComponent* GetWeaponComponent() const { return WeaponComponent; }
+
+	/** Golpe: acelerado para AttackImpactTime cair no fim da telegrafia. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> AttackMontage;
+
+	/** Segundos do AttackMontage em que o golpe conecta. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation", meta = (ClampMin = "0.0"))
+	float AttackImpactTime = 1.1f;
+
+	/** Reacao aditiva ao dano; nao interrompe a telegrafia. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> HitReactMontage;
+
+	/** Tocado esticado pela duracao do stagger. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> StaggerMontage;
+
+	/** Sem montage de morte o inimigo e destruido na hora. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> DeathMontage;
+
+	/** Quanto o corpo fica no chao (s, na escala do inimigo) quando ha DeathMontage. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation", meta = (ClampMin = "0.0"))
+	float CorpseDuration = 3.5f;
 
 	/** Widget sobre a cabeca, ou nulo sem classe definida (o AChronosDebugHUD desenha as barras). */
 	UChronosEnemyOverheadWidget* GetOverheadWidget() const;
@@ -168,6 +197,7 @@ public:
 	/** True enquanto o corpo esta piscando. */
 	bool IsHitFlashing() const;
 
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -193,7 +223,7 @@ protected:
 	/** Chegada (ou bloqueio) do puxao. */
 	virtual void OnPullFinished() {}
 
-	/** HP zerado: por padrao o ator e destruido na hora. */
+	/** HP zerado: toca o DeathMontage e deixa o corpo por CorpseDuration; sem ele, destroi na hora. */
 	virtual void HandleDeath();
 
 	/** Cancela o ataque e atordoa por Duration segundos (escala do inimigo), sem encurtar um stagger maior. */
@@ -203,6 +233,8 @@ protected:
 
 private:
 	void StopMoving();
+	bool PlayMontage(UAnimMontage* Montage, float PlayRate = 1.0f);
+	void PlayHitReact();
 	void UpdatePull(float ScaledDelta);
 	void EndPull();
 	void StartHitFlash();
@@ -210,6 +242,11 @@ private:
 	void SetHitFlashAmount(float Amount);
 	void UpdateFeedback();
 	void UpdateOverhead();
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UStaticMeshComponent> WeaponComponent;
+
+	float CorpseRemaining = 0.0f;
 
 	// Em Screen space; a classe (WBP_EnemyOverhead) pode ser trocada no Blueprint filho.
 	UPROPERTY(VisibleAnywhere, Category = "UI")

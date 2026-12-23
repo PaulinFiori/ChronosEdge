@@ -16,13 +16,19 @@
 | `Enemies/` | `AChronosEnemyBase`, `AChronosEnemyRanged`, `AChronosEnemyDrone`, `AChronosProjectile`, `AChronosEnemyAIController` | Inimigos e IA |
 | `Feedback/` | `UChronosFeedbackComponent`, `UChronosCameraShake`, `EChronosFeedbackCue` | Tremor, som e VFX |
 | `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
-| `Tests/` | — | 75 testes de automação (`ChronosEdge.*`) |
+| `Tests/` | — | 76 testes de automação (`ChronosEdge.*`) |
 
 `BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons, efeitos, a malha e as animações.
 
 **Visual do jogador** (`Content/ChronosEdge/Characters/Player/`): `SKM_Player` (180 cm, esqueleto Mixamo, socket `HandGrip_R` em `RightHand`) e `ABP_Player`, cópia adaptada do `ABP_Unarmed` sem o Control Rig de pés, com o estado `Crouch` (parado e 4 direções; o braço da arma fica na pose de Idle). `DodgeMontage` toca na esquiva e `DeathMontage` na morte.
 
 Fontes em `SourceAssets/Characters/`. Para importar outra animação do Mixamo, passe antes pelo `scale_fbx.py` (escala 1,8 nos vértices e ossos; ver o cabeçalho) e zere o deslocamento horizontal do `Hips`. O `scale_fbx.py` também põe em primeiro o canal de UV para o qual a textura do Tripo foi feita. No retargeter, a op `Root Motion` fica desligada porque o `Hips` é o osso raiz.
+
+**Visual do Espadachim** (`Content/ChronosEdge/Characters/Enemy/`): `SKM_Enemy` (Vanguard do Mixamo, 179 cm, sem escala no osso raiz) com `M_Enemy`, `ABP_Enemy` (`BS_Enemy_Locomotion`: Idle 0, Walk 170, Run 320 cm/s, mais o `DefaultSlot`) e a `SM_Katana` no socket `HandGrip_R`. No `BP_EnemyDummy` a malha fica em `Z = -90` (os 2 cm extras compensam a folga do `CharacterMovement`), yaw `-90`, e `MaxWalkSpeed = 320` (o GDD não define; é a velocidade da corrida animada).
+
+* **Montages** (`AChronosEnemyBase`): `AttackMontage` acelerado para `AttackImpactTime` (1,1 s) cair no fim da telegrafia; `HitReactMontage` aditivo (não interrompe telegrafia nem stagger); `StaggerMontage` esticado pela duração do stagger; `DeathMontage`, que mantém o corpo sem colisão por `CorpseDuration` (3,5 s, na escala do inimigo). Sem `DeathMontage` (Atirador e Drone) o ator é destruído na hora.
+* **Animações adaptadas:** dano e stagger vêm dos `MM_HitReact_Front_*` do Manny (aditivos sobre o próprio 1º frame); a morte vem de `A_Player_Death`. Retargeters em `Animations/Retarget/`. `A_Enemy_Jump` foi importada, mas não é usada.
+* **Importação dos FBX do inimigo** (`SourceAssets/Characters/Enemy/`): escala 1,0, sem `scale_fbx.py`; `Convert Scene` ligado na malha e nas animações. O deslocamento horizontal do `Hips` é removido em Walk, Run e no golpe antes de importar. O Unreal tira o prefixo `mixamorig:` dos ossos.
 
 ---
 
@@ -71,7 +77,7 @@ Outros controles: `E` Chronos, `Q` troca de arma, botão esquerdo ataca (soltar 
 
 | Inimigo | Classe | HP | Dano | Observação |
 | :--- | :--- | :---: | :---: | :--- |
-| Espadachim | `BP_EnemyDummy` (filho de `AChronosEnemyBase`) | 120 | 20 | Corpo a corpo, pode ser aparado |
+| Espadachim | `BP_EnemyDummy` (filho de `AChronosEnemyBase`) | 120 | 20 | Corpo a corpo, pode ser aparado. Visual e animações próprios (seção 1) |
 | Atirador | `AChronosEnemyRanged` | 80 | 15 | Mantém distância e dispara `AChronosProjectile`. Visual: `SM_Bottington` (LowerSector_Mod) a 55%, com a tampa aberta (`SM_Bottington2`) na telegrafia; sem animação das pernas |
 | Drone Aéreo | `AChronosEnemyDrone` | 60 | 12 | Voa, atira; puxado pelo gancho, desce e entra em Stagger |
 

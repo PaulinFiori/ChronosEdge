@@ -3,7 +3,10 @@
 #include "Chronos/ChronosTimeSubsystem.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
+#include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "DrawDebugHelpers.h"
@@ -61,6 +64,11 @@ AChronosEnemyBase::AChronosEnemyBase()
 		OverheadComponent->SetWidgetClass(OverheadClass.Class);
 	}
 
+	WeaponComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Weapon"));
+	WeaponComponent->SetupAttachment(GetMesh());
+	WeaponComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WeaponComponent->SetCanEverAffectNavigation(false);
+
 	DisplayName = FText::FromString(TEXT("Espadachim"));
 
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -105,6 +113,18 @@ void AChronosEnemyBase::PossessedBy(AController* NewController)
 	}
 }
 
+void AChronosEnemyBase::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	// So com malha: Atirador e Drone nao tem, e procurar o socket neles so gera aviso no log.
+	static const FName HandSocket(TEXT("HandGrip_R"));
+	if (GetMesh()->GetSkeletalMeshAsset() && GetMesh()->DoesSocketExist(HandSocket))
+	{
+		WeaponComponent->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform, HandSocket);
+	}
+}
+
 void AChronosEnemyBase::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
@@ -118,6 +138,16 @@ void AChronosEnemyBase::Tick(float DeltaSeconds)
 
 	if (IsDead())
 	{
+		// Corpo no chao: o tempo dele segue a escala do inimigo, como a animacao.
+		if (CorpseRemaining > 0.0f)
+		{
+			CustomTimeDilation = GetChronosScale();
+			CorpseRemaining -= GetWorld()->GetDeltaSeconds() * GetChronosScale();
+			if (CorpseRemaining <= 0.0f)
+			{
+				Destroy();
+			}
+		}
 		return;
 	}
 
@@ -213,6 +243,7 @@ bool AChronosEnemyBase::ApplyDamage(float Damage)
 	StartHitFlash();
 	if (!IsDead())
 	{
+		PlayHitReact();
 		return false;
 	}
 
@@ -231,7 +262,34 @@ bool AChronosEnemyBase::ApplyDamage(float Damage)
 
 void AChronosEnemyBase::HandleDeath()
 {
-	Destroy();
+	if (CorpseDuration <= 0.0f || !PlayMontage(DeathMontage))
+	{
+		Destroy();
+		return;
+	}
+
+	CorpseRemaining = CorpseDuration;
+	// O corpo nao bloqueia, nao anda e nao tem mais barras.
+	StopMoving();
+	DetachFromControllerPendingDestroy();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OverheadComponent->SetVisibility(false);
+}
+
+bool AChronosEnemyBase::PlayMontage(UAnimMontage* Montage, float PlayRate)
+{
+	return Montage && PlayAnimMontage(Montage, PlayRate) > 0.0f;
+}
+
+void AChronosEnemyBase::PlayHitReact()
+{
+	// Atacando ou atordoado, a animacao em curso e o aviso: o flash basta.
+	if (!IsStaggered() && !IsAttacking())
+	{
+		PlayMontage(HitReactMontage);
+	}
 }
 
 bool AChronosEnemyBase::ApplyPostureDamage(float Damage)
@@ -248,6 +306,7 @@ bool AChronosEnemyBase::ApplyPostureDamage(float Damage)
 	StartHitFlash();
 	if (CurrentPosture > 0.0f)
 	{
+		PlayHitReact();
 		return false;
 	}
 
@@ -266,6 +325,15 @@ void AChronosEnemyBase::ApplyStagger(float Duration)
 	TelegraphRemaining = 0.0f;
 	AttackCooldownRemaining = AttackInterval;
 	StopMoving();
+
+	if (StaggerMontage && Duration > 0.0f)
+	{
+		PlayMontage(StaggerMontage, StaggerMontage->GetPlayLength() / Duration);
+	}
+	else if (AttackMontage)
+	{
+		StopAnimMontage(AttackMontage);
+	}
 }
 
 bool AChronosEnemyBase::StartTestAttack(AActor* Target)
@@ -280,6 +348,7 @@ bool AChronosEnemyBase::StartTestAttack(AActor* Target)
 	StopMoving();
 
 	FaceTarget(*Target);
+	PlayMontage(AttackMontage, TelegraphDuration > 0.0f ? AttackImpactTime / TelegraphDuration : 1.0f);
 	return true;
 }
 
@@ -304,6 +373,10 @@ bool AChronosEnemyBase::StartPull(const AActor* Puller, float StopDistance, floa
 	TelegraphRemaining = 0.0f;
 	StopMoving();
 	FaceTarget(*Puller);
+	if (AttackMontage)
+	{
+		StopAnimMontage(AttackMontage);
+	}
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	if (!bPulled)
