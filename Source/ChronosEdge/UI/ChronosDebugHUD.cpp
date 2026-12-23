@@ -249,8 +249,18 @@ void AChronosDebugHUD::DrawGrappleAim()
 	if (Aim == EChronosGrappleAim::OutOfRange)
 	{
 		const float Meters = FVector::Dist(Pawn->GetActorLocation(), Target->GetActorLocation()) / 100.0f;
-		DrawText(FString::Printf(TEXT("LONGE  %.0f m"), FMath::CeilToFloat(Meters)), Color,
-			X + Size + 6.0f, Y - 8.0f, GEngine->GetMediumFont());
+		const FString Text = FString::Printf(TEXT("LONGE  %.0f m"), FMath::CeilToFloat(Meters));
+		UFont* Font = GEngine->GetMediumFont();
+		float Width = 0.0f;
+		float Height = 0.0f;
+		GetTextSize(Text, Width, Height, Font);
+
+		// Fundo escuro e sombra: o laranja sozinho some contra o ceu claro.
+		const float TextX = X + Size + 8.0f;
+		const float TextY = Y - Height * 0.5f;
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f), TextX - 5.0f, TextY - 3.0f, Width + 10.0f, Height + 6.0f);
+		DrawText(Text, FLinearColor::Black, TextX + 1.0f, TextY + 1.0f, Font);
+		DrawText(Text, Color, TextX, TextY, Font);
 	}
 }
 

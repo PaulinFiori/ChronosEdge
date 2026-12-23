@@ -96,11 +96,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> ChronosStateText;
 
-	/** "PRONTO" ou o tempo restante. */
+	/** "GANCHO: PRONTO" ou "GANCHO: 1.2s" na recarga. */
 	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> GrappleText;
 
-	/** Nome da arma na mao e, em recarga, o tempo para trocar de novo. */
+	/** "ARMA: <nome>" da arma na mao e, em recarga, o tempo para trocar de novo. */
 	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> WeaponText;
 

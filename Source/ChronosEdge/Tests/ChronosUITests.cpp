@@ -47,7 +47,7 @@ bool FHUDWidgetTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("HP cheio"), HUD->HealthPercent, 1.0f);
 	TestEqual(TEXT("Chronos vazio"), HUD->ChronosPercent, 0.0f);
-	TestEqual(TEXT("Gancho pronto"), HUD->GrappleText->GetText().ToString(), FString(TEXT("PRONTO")));
+	TestEqual(TEXT("Gancho pronto"), HUD->GrappleText->GetText().ToString(), FString(TEXT("GANCHO: PRONTO")));
 
 	Combat->ReceiveHit(25.0f, nullptr);
 	Combat->TrySpendStamina(40.0f);
@@ -65,9 +65,9 @@ bool FHUDWidgetTest::RunTest(const FString& Parameters)
 
 	// Os eventos do gancho atualizam o texto sem precisar de Tick do widget.
 	TestTrue(TEXT("Gancho dispara"), Grapple->TryGrapple());
-	TestEqual(TEXT("Recarga no inicio"), HUD->GrappleText->GetText().ToString(), FString(TEXT("2.0s")));
+	TestEqual(TEXT("Recarga no inicio"), HUD->GrappleText->GetText().ToString(), FString(TEXT("GANCHO: 2.0s")));
 	W.Advance(2100);
-	TestEqual(TEXT("Recarga no fim"), HUD->GrappleText->GetText().ToString(), FString(TEXT("PRONTO")));
+	TestEqual(TEXT("Recarga no fim"), HUD->GrappleText->GetText().ToString(), FString(TEXT("GANCHO: PRONTO")));
 	return true;
 }
 

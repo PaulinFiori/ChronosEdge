@@ -100,7 +100,7 @@ void UChronosHUDWidget::RefreshValues()
 	if (const UChronosWeaponComponent* Weapons = WeaponSource.Get())
 	{
 		const UChronosWeaponData* Weapon = Weapons->GetActiveWeapon();
-		FString Label = Weapon ? Weapon->DisplayName.ToString().ToUpper() : FString();
+		FString Label = Weapon ? TEXT("ARMA: ") + Weapon->DisplayName.ToString().ToUpper() : FString();
 		const float Remaining = Weapons->GetSwapCooldownRemaining();
 		if (Weapon && Remaining > 0.0f)
 		{
@@ -158,6 +158,6 @@ void UChronosHUDWidget::SetGrappleRemaining(float Remaining)
 	GrappleCooldownRemaining = Remaining;
 	// Arredonda para cima: nao pode mostrar 0.0s enquanto ainda recarrega.
 	SetLabel(GrappleText, Remaining > 0.0f
-		? FString::Printf(TEXT("%.1fs"), FMath::CeilToFloat(Remaining * 10.0f) / 10.0f)
-		: FString(TEXT("PRONTO")));
+		? FString::Printf(TEXT("GANCHO: %.1fs"), FMath::CeilToFloat(Remaining * 10.0f) / 10.0f)
+		: FString(TEXT("GANCHO: PRONTO")));
 }
