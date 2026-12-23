@@ -4,6 +4,7 @@
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
 #include "Combat/ChronosCrystalComponent.h"
+#include "Combat/ChronosWeaponData.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Enemies/ChronosEnemyBase.h"
@@ -54,17 +55,33 @@ void UChronosCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 bool UChronosCombatComponent::LightAttack()
 {
-	return TryStartSwing(LightAttackStaminaCost, LightAttackCooldown) && ApplyLightHit(FindMeleeTarget());
+	if (!TryStartSwing(LightAttackStaminaCost, LightAttackCooldown))
+	{
+		return false;
+	}
+	OnAttackSwing.Broadcast(false, GetComboStep() % ComboStepCount);
+	return ApplyLightHit(FindMeleeTarget());
 }
 
 bool UChronosCombatComponent::HeavyAttack()
 {
-	return TryStartSwing(HeavyAttackStaminaCost, HeavyAttackCooldown) && ApplyHeavyHit(FindMeleeTarget());
+	// Uma arma lenta nao pode ter o pesado mais rapido que o leve.
+	if (!TryStartSwing(HeavyAttackStaminaCost, FMath::Max(HeavyAttackCooldown, LightAttackCooldown)))
+	{
+		return false;
+	}
+	OnAttackSwing.Broadcast(true, 0);
+	return ApplyHeavyHit(FindMeleeTarget());
+}
+
+bool UChronosCombatComponent::IsSwingReady() const
+{
+	return Now() >= AttackReadyTime - TimeTolerance;
 }
 
 bool UChronosCombatComponent::TryStartSwing(float StaminaCost, float Cooldown)
 {
-	if (!GetOwner() || bIsDead || Now() < AttackReadyTime - TimeTolerance || !TrySpendStamina(StaminaCost))
+	if (!GetOwner() || bIsDead || !IsSwingReady() || !TrySpendStamina(StaminaCost))
 	{
 		return false;
 	}
@@ -103,8 +120,9 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 		return false;
 	}
 
-	const bool bCombo = IsWindowOpen(LastComboHitTime, LightAttackCooldown + ComboWindow);
-	LastComboHitTime = Now();
+	const bool bCombo = GetComboStep() > 0;
+	ComboStep = bCombo ? ComboStep % ComboStepCount + 1 : 1;
+	ComboDeadline = Now() + LightAttackCooldown + ComboWindow;
 
 	if (bCombo)
 	{
@@ -117,7 +135,8 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 	DamagePosture(*Target, LightPostureDamage);
 	ApplyHitstop(HitstopDuration, Target);
 
-	if (Target->ApplyDamage(ScaleDamageFor(*Target, LightAttackDamage * (bCombo ? ComboDamageMultiplier : 1.0f))))
+	if (Target->ApplyDamage(ScaleDamageFor(*Target,
+		LightAttackDamage * (bCombo ? ComboDamageMultiplier : 1.0f) * ConsumeSwapBonus())))
 	{
 		Report(EChronosCombatEvent::Execution);
 		GainChronos(EChronosGainSource::Execution);
@@ -132,7 +151,8 @@ bool UChronosCombatComponent::ApplyHeavyHit(AChronosEnemyBase* Target)
 		return false;
 	}
 
-	LastComboHitTime = Never;
+	ComboDeadline = Never;
+	ComboStep = 0;
 	// Lido antes da postura: o golpe que quebra nao leva o bonus.
 	const bool bFinisher = Target->IsStaggered();
 	OnFeedbackCue.Broadcast(EChronosFeedbackCue::HeavyHit, Target->GetActorLocation());
@@ -141,7 +161,8 @@ bool UChronosCombatComponent::ApplyHeavyHit(AChronosEnemyBase* Target)
 		: bBrokePosture ? EChronosCombatEvent::PostureBreak : EChronosCombatEvent::HeavyHit);
 	ApplyHitstop(HeavyHitstopDuration, Target);
 
-	if (Target->ApplyDamage(ScaleDamageFor(*Target, HeavyAttackDamage * (bFinisher ? FinisherDamageMultiplier : 1.0f))))
+	if (Target->ApplyDamage(ScaleDamageFor(*Target,
+		HeavyAttackDamage * (bFinisher ? FinisherDamageMultiplier : 1.0f) * ConsumeSwapBonus())))
 	{
 		// O aviso de finalizador vale mais que o de finalizacao.
 		if (!bFinisher)
@@ -151,6 +172,28 @@ bool UChronosCombatComponent::ApplyHeavyHit(AChronosEnemyBase* Target)
 		GainChronos(EChronosGainSource::Execution);
 	}
 	return true;
+}
+
+int32 UChronosCombatComponent::GetComboStep() const
+{
+	return Now() <= ComboDeadline + TimeTolerance ? ComboStep : 0;
+}
+
+void UChronosCombatComponent::ApplyWeapon(const UChronosWeaponData& Weapon)
+{
+	LightAttackDamage = Weapon.LightDamage;
+	HeavyAttackDamage = Weapon.HeavyDamage;
+	LightPostureDamage = Weapon.LightPostureDamage;
+	HeavyPostureDamage = Weapon.HeavyPostureDamage;
+	AttackRange = Weapon.AttackRange;
+	LightAttackCooldown = Weapon.AttackCooldown;
+}
+
+float UChronosCombatComponent::ConsumeSwapBonus()
+{
+	const float Multiplier = bSwapBonusPending ? SwapDamageMultiplier : 1.0f;
+	bSwapBonusPending = false;
+	return Multiplier;
 }
 
 const TCHAR* UChronosCombatComponent::GetEventMessage(EChronosCombatEvent Event)

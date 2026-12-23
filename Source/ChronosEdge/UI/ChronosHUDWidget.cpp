@@ -3,6 +3,8 @@
 #include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
+#include "Combat/ChronosWeaponComponent.h"
+#include "Combat/ChronosWeaponData.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 
@@ -51,6 +53,12 @@ void UChronosHUDWidget::BindToPlayer(UChronosCombatComponent* InCombat, UChronos
 	RefreshValues();
 }
 
+void UChronosHUDWidget::SetWeaponSource(UChronosWeaponComponent* InWeapons)
+{
+	WeaponSource = InWeapons;
+	RefreshValues();
+}
+
 void UChronosHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
@@ -87,6 +95,18 @@ void UChronosHUDWidget::RefreshValues()
 		// Arredonda para baixo: 49.9 nao pode aparecer como 50 enquanto ainda nao ativa.
 		SetLabel(ChronosText, FString::Printf(TEXT("%d / %d"), FMath::FloorToInt(Chronos), FMath::RoundToInt(MaxChronos)));
 		SetLabel(ChronosStateText, bChronosActive ? TEXT("ATIVO") : bChronosReady ? TEXT("PRONTO") : TEXT("CARREGANDO"));
+	}
+
+	if (const UChronosWeaponComponent* Weapons = WeaponSource.Get())
+	{
+		const UChronosWeaponData* Weapon = Weapons->GetActiveWeapon();
+		FString Label = Weapon ? Weapon->DisplayName.ToString().ToUpper() : FString();
+		const float Remaining = Weapons->GetSwapCooldownRemaining();
+		if (Weapon && Remaining > 0.0f)
+		{
+			Label += FString::Printf(TEXT("  %.1fs"), FMath::CeilToFloat(Remaining * 10.0f) / 10.0f);
+		}
+		SetLabel(WeaponText, Label);
 	}
 
 	if (const UGrappleComponent* Grapple = GrappleSource.Get())

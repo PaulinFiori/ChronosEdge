@@ -6,6 +6,7 @@
 
 class UChronosCombatComponent;
 class UChronosComponent;
+class UChronosWeaponComponent;
 class UGrappleComponent;
 class UProgressBar;
 class UTextBlock;
@@ -27,6 +28,9 @@ public:
 	/** Guarda os componentes (qualquer um pode ser nulo), ouve a recarga do gancho e atualiza. */
 	UFUNCTION(BlueprintCallable, Category = "Chronos|HUD")
 	void BindToPlayer(UChronosCombatComponent* InCombat, UChronosComponent* InChronos, UGrappleComponent* InGrapple);
+
+	/** De onde sai o nome da arma; pode ser nulo. */
+	void SetWeaponSource(UChronosWeaponComponent* InWeapons);
 
 	/** Le os componentes e atualiza os valores e os widgets. Chamado a cada Tick. */
 	UFUNCTION(BlueprintCallable, Category = "Chronos|HUD")
@@ -96,6 +100,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> GrappleText;
 
+	/** Nome da arma na mao e, em recarga, o tempo para trocar de novo. */
+	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> WeaponText;
+
 	/** "COMBO!", "PARRY PERFEITO!", "STAGGER" etc. Opcional: sem ele o AChronosDebugHUD escreve os avisos. */
 	UPROPERTY(BlueprintReadOnly, Category = "Chronos|HUD", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CombatFeedbackText;
@@ -116,4 +124,5 @@ private:
 	TWeakObjectPtr<UChronosCombatComponent> CombatSource;
 	TWeakObjectPtr<UChronosComponent> ChronosSource;
 	TWeakObjectPtr<UGrappleComponent> GrappleSource;
+	TWeakObjectPtr<UChronosWeaponComponent> WeaponSource;
 };

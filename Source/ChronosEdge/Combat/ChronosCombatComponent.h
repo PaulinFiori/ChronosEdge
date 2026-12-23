@@ -6,6 +6,7 @@
 #include "ChronosCombatComponent.generated.h"
 
 class AChronosEnemyBase;
+class UChronosWeaponData;
 enum class EChronosGainSource : uint8;
 
 /** Resultado de um golpe recebido pelo jogador. */
@@ -39,6 +40,7 @@ enum class EChronosCombatEvent : uint8
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnChronosCombatEvent, EChronosCombatEvent, Event);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPlayerDied);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnChronosAttackSwing, bool, bHeavy, int32, ComboIndex);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnChronosCombatCue, EChronosFeedbackCue, Cue, FVector, Location);
 
 /**
@@ -140,6 +142,23 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Heavy Attack", meta = (ClampMin = "0.0"))
 	float HeavyAttackCooldown = 0.45f;
 
+	/** Passiva do Equilibrado (GDD secao 5.1): dano a mais no primeiro golpe que acertar apos a troca. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "1.0"))
+	float SwapDamageMultiplier = 1.2f;
+
+	/** Golpes da cadeia leve; depois do ultimo, volta ao primeiro. */
+	static constexpr int32 ComboStepCount = 3;
+
+	/** Etapa do combo em andamento (1 a ComboStepCount), ou 0 se a janela ja fechou. */
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	int32 GetComboStep() const;
+
+	/** Passa a usar os numeros da arma. Nao mexe no combo nem no swing em andamento. */
+	void ApplyWeapon(const UChronosWeaponData& Weapon);
+
+	/** Arma o bonus de dano da troca. */
+	void NotifyWeaponSwapped() { bSwapBonusPending = true; }
+
 	/** Alcance do golpe a partir do centro do jogador, em cm. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attack", meta = (ClampMin = "0.0"))
 	float AttackRange = 200.0f;
@@ -165,6 +184,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
 	FOnChronosCombatEvent OnCombatEvent;
+
+	/** Um swing comecou, acertando ou nao. ComboIndex (0 a ComboStepCount-1) e o golpe da cadeia leve; 0 no pesado. */
+	UPROPERTY(BlueprintAssignable, Category = "Combat")
+	FOnChronosAttackSwing OnAttackSwing;
 
 	/** Momentos de impacto, com o ponto onde aconteceram (audio, VFX e tremor). */
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
@@ -192,6 +215,9 @@ public:
 	/** Aplica um golpe pesado ja conectado. Nao gasta Stamina e interrompe a cadeia de combo. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	bool ApplyHeavyHit(AChronosEnemyBase* Target);
+
+	/** O swing anterior ja terminou? */
+	bool IsSwingReady() const;
 
 	/** Texto do aviso de cada evento, para as HUDs. Vazio se o evento nao tem aviso proprio. */
 	static const TCHAR* GetEventMessage(EChronosCombatEvent Event);
@@ -259,6 +285,8 @@ private:
 	bool TryStartSwing(float StaminaCost, float Cooldown);
 	/** Inimigo vivo mais proximo na esfera a frente, ou nulo. */
 	AChronosEnemyBase* FindMeleeTarget() const;
+	/** Multiplicador do bonus de troca; o gasta. */
+	float ConsumeSwapBonus();
 	/** Retorna true se este dano iniciou o Stagger. */
 	bool DamagePosture(AChronosEnemyBase& Enemy, float Amount);
 	void GainChronos(EChronosGainSource Source) const;
@@ -282,7 +310,10 @@ private:
 	double DodgeStartTime = Never;
 	double ParryReadyTime = Never;
 	double AttackReadyTime = Never;
-	double LastComboHitTime = Never;
+	/** Ate quando o proximo golpe leve encadeia; fixado no acerto, com a arma daquele golpe. */
+	double ComboDeadline = Never;
+	int32 ComboStep = 0;
+	bool bSwapBonusPending = false;
 	double LastStaminaSpendTime = Never;
 	double LastEventTime = Never;
 	double LastStaggerTime = Never;

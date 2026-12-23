@@ -30,8 +30,9 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
 
 * **UI em UMG:** `WBP_HUD_Combat` (com o texto `CombatFeedbackText`), `WBP_PauseMenu`, `WBP_DeathScreen`, `WBP_EnemyOverhead`. O `AChronosDebugHUD` cobre o que não tem widget.
 * **Inimigos:** Espadachim (`BP_EnemyDummy`), Atirador (`AChronosEnemyRanged`), Drone Aéreo (`AChronosEnemyDrone`). Lock-on em alvo aéreo afasta o `SpringArm`. Chefe ainda não existe.
+* **Armas:** `UChronosWeaponComponent` (2 slots, troca em `Q` ou botão lateral do mouse) com `DA_Weapon_Katana` e `DA_Weapon_Martelo` no `HandGrip_R`. Ataques usam montagens provisórias de soco (`Combat/Animations/`), sem animação própria de arma.
 * **Cristais:** `UChronosCrystalComponent` no jogador e `DA_Crystal_*` (`Combat/Crystals/`). Nenhum começa equipado (Forjas ainda não existem). O Vermelho só age em inimigos com `bHasShield`, e nenhum tem.
-* **Game feel:** tremor de câmera procedural, golpe pesado (`E`) com Postura e finalizador, *hit flash* (`M_ChronosHitFlash`), VFX (`NS_HitImpact`, `NS_ParrySpark`), sons placeholder (incluindo `DodgeSound`), dash direcional. A Esquiva Perfeita vale na origem do dash, onde fica o rastro visual (`AChronosAfterimage`, `M_ChronosAfterimage`), destacado em dourado quando ela acontece.
+* **Game feel:** tremor de câmera procedural, golpe pesado (segurar o botão esquerdo) com Postura e finalizador, *hit flash* (`M_ChronosHitFlash`), VFX (`NS_HitImpact`, `NS_ParrySpark`), sons placeholder (incluindo `DodgeSound`), dash direcional. A Esquiva Perfeita vale na origem do dash, onde fica o rastro visual (`AChronosAfterimage`, `M_ChronosAfterimage`), destacado em dourado quando ela acontece.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada/ondas. Não propor nem implementar esse loop.
 
 ---
@@ -45,7 +46,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
   * Responsabilidades separadas em componentes: `UChronosCombatComponent` (HP, stamina, janelas, dash), `UChronosComponent`, `UChronosLockOnComponent`, `UGrappleComponent`, `UChronosFeedbackComponent`.
   * Detalhes em **[Docs/ue5_architecture.md](Docs/ue5_architecture.md)**.
 * **Build (Linux):** com o Editor fechado, usar `-NoUBA`. Comandos em `Docs/ue5_architecture.md`, seção 9.
-* **Testes:** 68 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
+* **Testes:** 74 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
 
 ---
 

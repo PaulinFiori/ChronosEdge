@@ -6,11 +6,13 @@
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "Combat/ChronosCrystalComponent.h"
+#include "Combat/ChronosWeaponComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Feedback/ChronosFeedbackComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
@@ -28,6 +30,11 @@ AChronosPlayerCharacter::AChronosPlayerCharacter()
 	CrystalComponent = CreateDefaultSubobject<UChronosCrystalComponent>(TEXT("Crystals"));
 	LockOnComponent = CreateDefaultSubobject<UChronosLockOnComponent>(TEXT("LockOn"));
 	FeedbackComponent = CreateDefaultSubobject<UChronosFeedbackComponent>(TEXT("Feedback"));
+	WeaponComponent = CreateDefaultSubobject<UChronosWeaponComponent>(TEXT("Weapons"));
+
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
+	// O padrao da engine (40) deixaria a capsula muito menor que o personagem.
+	GetCharacterMovement()->SetCrouchedHalfHeight(60.0f);
 }
 
 void AChronosPlayerCharacter::CreateTestInput()
@@ -39,7 +46,7 @@ void AChronosPlayerCharacter::CreateTestInput()
 
 	ToggleChronosAction = NewObject<UInputAction>(this);
 	TestMappingContext = NewObject<UInputMappingContext>(this);
-	TestMappingContext->MapKey(ToggleChronosAction, EKeys::Q);
+	TestMappingContext->MapKey(ToggleChronosAction, EKeys::E);
 
 	LightAttackAction = NewObject<UInputAction>(this);
 	TestMappingContext->MapKey(LightAttackAction, EKeys::LeftMouseButton);
@@ -52,6 +59,16 @@ void AChronosPlayerCharacter::CreateTestInput()
 	TestMappingContext->MapKey(ParryAction, EKeys::F);
 	DodgeAction = NewObject<UInputAction>(this);
 	TestMappingContext->MapKey(DodgeAction, EKeys::LeftShift);
+	SwapWeaponAction = NewObject<UInputAction>(this);
+	for (const FKey& Key : SwapWeaponKeys)
+	{
+		TestMappingContext->MapKey(SwapWeaponAction, Key);
+	}
+	CrouchAction = NewObject<UInputAction>(this);
+	for (const FKey& Key : CrouchKeys)
+	{
+		TestMappingContext->MapKey(CrouchAction, Key);
+	}
 	LockOnAction = NewObject<UInputAction>(this);
 	for (const FKey& Key : LockOnKeys)
 	{
@@ -98,10 +115,14 @@ void AChronosPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 
 	CreateTestInput();
 	EnhancedInput->BindAction(ToggleChronosAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::ToggleChronosInput);
-	EnhancedInput->BindAction(LightAttackAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::LightAttackInput);
+	EnhancedInput->BindAction(LightAttackAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::PressAttack);
+	EnhancedInput->BindAction(LightAttackAction, ETriggerEvent::Completed, this, &AChronosPlayerCharacter::ReleaseAttack);
 	EnhancedInput->BindAction(HeavyAttackAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::HeavyAttackInput);
 	EnhancedInput->BindAction(ParryAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::ParryInput);
 	EnhancedInput->BindAction(DodgeAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::DodgeInput);
+	EnhancedInput->BindAction(SwapWeaponAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::SwapWeaponInput);
+	EnhancedInput->BindAction(CrouchAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::StartCrouch);
+	EnhancedInput->BindAction(CrouchAction, ETriggerEvent::Completed, this, &AChronosPlayerCharacter::StopCrouch);
 	EnhancedInput->BindAction(LockOnAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::LockOnInput);
 	EnhancedInput->BindAction(NextTargetAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::NextTargetInput);
 	EnhancedInput->BindAction(PreviousTargetAction, ETriggerEvent::Started, this, &AChronosPlayerCharacter::PreviousTargetInput);
@@ -141,6 +162,12 @@ void AChronosPlayerCharacter::NotifyControllerChanged()
 void AChronosPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// Lido aqui porque o Blueprint define a velocidade andando.
+	GetCharacterMovement()->MaxWalkSpeedCrouched = GetCharacterMovement()->MaxWalkSpeed * CrouchSpeedScale;
+	if (UGrappleComponent* Grapple = FindComponentByClass<UGrappleComponent>())
+	{
+		Grapple->OnCooldownStarted.AddUniqueDynamic(this, &AChronosPlayerCharacter::HandleGrappleUsed);
+	}
 	CreateWidgets();
 }
 
@@ -174,6 +201,7 @@ void AChronosPlayerCharacter::CreateWidgets()
 			HUDWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 			// O gancho vem do Blueprint filho, por isso a busca.
 			HUDWidget->BindToPlayer(CombatComponent, ChronosComponent, FindComponentByClass<UGrappleComponent>());
+			HUDWidget->SetWeaponSource(WeaponComponent);
 		}
 	}
 
@@ -230,9 +258,66 @@ void AChronosPlayerCharacter::DebugFillChronosInput()
 	ChronosComponent->AddChronos(50.0f);
 }
 
-void AChronosPlayerCharacter::LightAttackInput()
+void AChronosPlayerCharacter::StartCrouch()
 {
-	CombatComponent->LightAttack();
+	if (!CombatComponent->IsDead())
+	{
+		Crouch();
+	}
+}
+
+void AChronosPlayerCharacter::StopCrouch()
+{
+	UnCrouch();
+}
+
+void AChronosPlayerCharacter::Jump()
+{
+	if (GetCharacterMovement()->bWantsToCrouch || IsCrouched())
+	{
+		// Na hora: o pulo e recusado enquanto a capsula esta agachada.
+		UnCrouch();
+		GetCharacterMovement()->UnCrouch();
+	}
+	Super::Jump();
+}
+
+void AChronosPlayerCharacter::HandleGrappleUsed(float Cooldown)
+{
+	StopCrouch();
+}
+
+void AChronosPlayerCharacter::PressAttack()
+{
+	StopCrouch();
+	GetWorldTimerManager().SetTimer(AttackChargeTimer, this, &AChronosPlayerCharacter::ReleaseChargedAttack, HeavyHoldTime, false);
+}
+
+void AChronosPlayerCharacter::ReleaseAttack()
+{
+	if (GetWorldTimerManager().IsTimerActive(AttackChargeTimer))
+	{
+		CancelAttackCharge();
+		CombatComponent->LightAttack();
+	}
+}
+
+void AChronosPlayerCharacter::CancelAttackCharge()
+{
+	GetWorldTimerManager().ClearTimer(AttackChargeTimer);
+}
+
+void AChronosPlayerCharacter::ReleaseChargedAttack()
+{
+	// Sem Stamina a carga continua pendente, e soltar o botao da o golpe leve.
+	// Com o swing anterior em andamento, tenta de novo logo em seguida.
+	if (!CombatComponent->IsSwingReady() || CombatComponent->GetStamina() < CombatComponent->HeavyAttackStaminaCost)
+	{
+		GetWorldTimerManager().SetTimer(AttackChargeTimer, this, &AChronosPlayerCharacter::ReleaseChargedAttack, 0.02f, false);
+		return;
+	}
+	CancelAttackCharge();
+	CombatComponent->HeavyAttack();
 }
 
 void AChronosPlayerCharacter::HeavyAttackInput()
@@ -242,12 +327,20 @@ void AChronosPlayerCharacter::HeavyAttackInput()
 
 void AChronosPlayerCharacter::ParryInput()
 {
+	CancelAttackCharge();
 	CombatComponent->StartParry();
 }
 
 void AChronosPlayerCharacter::DodgeInput()
 {
+	CancelAttackCharge();
+	StopCrouch();
 	CombatComponent->Dodge();
+}
+
+void AChronosPlayerCharacter::SwapWeaponInput()
+{
+	WeaponComponent->SwapWeapon();
 }
 
 void AChronosPlayerCharacter::LockOnInput()
@@ -279,6 +372,10 @@ void AChronosPlayerCharacter::TogglePause()
 		return; // o GameMode recusou
 	}
 
+	// A soltura pode se perder na pausa.
+	CancelAttackCharge();
+	StopCrouch();
+
 	// Saindo da pausa morto, o cursor fica para o botao da tela de morte.
 	SetMenuInput(bPause || (DeathScreenWidget && CombatComponent->IsDead()));
 	OnPauseToggled.Broadcast(bPause);
@@ -292,6 +389,7 @@ void AChronosPlayerCharacter::PostInitializeComponents()
 
 void AChronosPlayerCharacter::HandlePlayerDied()
 {
+	CancelAttackCharge();
 	LockOnComponent->Unlock();
 	ChronosComponent->DeactivateChronos();
 	StopJumping();

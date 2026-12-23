@@ -110,7 +110,7 @@ void AChronosDebugHUD::DrawPlayerBars(const APawn& Pawn, const UChronosComponent
 	const FString Value = FString::Printf(TEXT("CHRONOS %d / %d"),
 		FMath::FloorToInt(Current), FMath::RoundToInt(Chronos.MaxChronos));
 	const FString State = bActive ? FString::Printf(TEXT("ATIVO (%.1fx)"), Chronos.TimeDilationFactor)
-		: FString(bReady ? TEXT("PRONTO [Q]") : TEXT("CARREGANDO [K]"));
+		: FString(bReady ? TEXT("PRONTO [E]") : TEXT("CARREGANDO [K]"));
 
 	UFont* Font = GEngine->GetSmallFont();
 	DrawText(Value, FLinearColor::White, BarX, BarY + BarHeight + 14.0f, Font);

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "InputCoreTypes.h"
+#include "TimerManager.h"
 #include "ChronosPlayerCharacter.generated.h"
 
 class UChronosCombatComponent;
@@ -12,6 +13,7 @@ class UChronosDeathScreenWidget;
 class UChronosFeedbackComponent;
 class UChronosHUDWidget;
 class UChronosPauseMenuWidget;
+class UChronosWeaponComponent;
 class UChronosLockOnComponent;
 class UInputAction;
 class UInputMappingContext;
@@ -35,13 +37,50 @@ public:
 
 	UChronosCrystalComponent* GetCrystalComponent() const { return CrystalComponent; }
 
+	UChronosWeaponComponent* GetWeaponComponent() const { return WeaponComponent; }
+
 	UChronosLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
 	UChronosFeedbackComponent* GetFeedbackComponent() const { return FeedbackComponent; }
 
-	/** Teclas do golpe pesado. */
+	/**
+	 * Segurar o botao de ataque por este tempo solta o golpe pesado (carregado) sozinho; soltar antes da o leve.
+	 * O GDD nao define o numero.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (ClampMin = "0.05"))
+	float HeavyHoldTime = 0.3f;
+
+	/** Aperto do botao de ataque: comeca a carregar. */
+	void PressAttack();
+
+	/** Soltura: se o pesado ainda nao saiu, da o golpe leve. */
+	void ReleaseAttack();
+
+	/** Desiste da carga sem atacar. */
+	void CancelAttackCharge();
+
+	/** Teclas extras do golpe pesado, sem segurar. Nenhuma por padrao. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
-	TArray<FKey> HeavyAttackKeys = { EKeys::E };
+	TArray<FKey> HeavyAttackKeys;
+
+	/** Teclas da troca de arma. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
+	TArray<FKey> SwapWeaponKeys = { EKeys::Q, EKeys::ThumbMouseButton };
+
+	/** Teclas de agachar (segurar). O GDD nao preve agachar: os numeros sao de game feel. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
+	TArray<FKey> CrouchKeys = { EKeys::C };
+
+	/** Velocidade agachado, como fracao da velocidade andando. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CrouchSpeedScale = 0.5f;
+
+	/** Agacha, se estiver vivo. */
+	void StartCrouch();
+	void StopCrouch();
+
+	/** Agachado, pular levanta primeiro. */
+	virtual void Jump() override;
 
 	/** Teclas de lock-on do input de teste (editaveis no Blueprint filho). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
@@ -112,14 +151,20 @@ private:
 	void ToggleChronosInput();
 	void RestartInput();
 
+	/** O gancho levanta o personagem. */
+	UFUNCTION()
+	void HandleGrappleUsed(float Cooldown);
+
 	/** Solta o lock-on, desliga o Chronos e tira o controle de movimento e de camera. */
 	UFUNCTION()
 	void HandlePlayerDied();
 	void DebugFillChronosInput();
-	void LightAttackInput();
+	/** A carga completou: solta o pesado assim que o swing anterior permitir. */
+	void ReleaseChargedAttack();
 	void HeavyAttackInput();
 	void ParryInput();
 	void DodgeInput();
+	void SwapWeaponInput();
 	void LockOnInput();
 	void NextTargetInput();
 	void PreviousTargetInput();
@@ -139,6 +184,9 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Feedback", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UChronosFeedbackComponent> FeedbackComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UChronosWeaponComponent> WeaponComponent;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UChronosHUDWidget> HUDWidget;
 
@@ -147,6 +195,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UChronosDeathScreenWidget> DeathScreenWidget;
+
+	FTimerHandle AttackChargeTimer;
 
 	// Input de teste montado em C++, ate existirem os assets IA_* / IMC_* de combate.
 	UPROPERTY(Transient)
@@ -171,7 +221,13 @@ private:
 	TObjectPtr<UInputAction> DodgeAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> SwapWeaponAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> LockOnAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> CrouchAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> NextTargetAction;

@@ -43,14 +43,14 @@ As janelas são controladas por código, não por `AnimNotifyState`.
 ## 3. Combate e mobilidade
 
 * **Golpe leve** (botão esquerdo): 15 de dano, `+15%` na janela de combo.
-* **Golpe pesado** (`E`): 30 de stamina, 40 de dano, 35 de Postura. Zerar a Postura causa Stagger; um pesado em inimigo já em Stagger é o **finalizador** (`2x`).
+* **Golpe pesado** (segurar o botão esquerdo): 30 de stamina, 40 de dano, 35 de Postura. Zerar a Postura causa Stagger; um pesado em inimigo já em Stagger é o **finalizador** (`2x`).
 * **Parry** (`F`): no sucesso, 100 de Postura no atacante.
 * **Esquiva / dash** (`Shift`): 20 de stamina no chão, 25 no ar (1 por salto, resetado ao pousar ou acertar o gancho). Dash por *root motion* (`400 cm` em `0.2 s`) na direção do input; sem input, para longe do alvo travado ou para a frente.
 * **Esquiva Perfeita:** a origem da esquiva continua "atingível" durante a janela, então um golpe que acertaria ali conta como esquivado. O rastro visual dessa origem está na seção 6.
 * **Gancho:** alcance `18 m`, 15 de stamina. Lança o jogador até o ponto de ancoragem ou puxa o inimigo.
 * **Hitstop:** `0.04 s` no leve, `0.08 s` no pesado e no parry.
 
-Outros controles: `Q` Chronos, `Tab`/botão do meio lock-on, scroll troca de alvo, `P`/`Esc` pausa, `R` reinicia depois da morte, `K` enche o Chronos (fora de Shipping). O input é Enhanced Input criado em C++ (`CreateTestInput`), sem assets `IA_`/`IMC_` próprios.
+Outros controles: `E` Chronos, `Q` troca de arma, botão esquerdo ataca (soltar rápido = leve; segurar 0,3 s = pesado, `HeavyHoldTime`), segurar `C` agacha (50% da velocidade, `CrouchSpeedScale`; atacar, esquivar, pular e gancho levantam; ainda sem animação), `Tab`/botão do meio lock-on, scroll troca de alvo, `P`/`Esc` pausa, `R` reinicia depois da morte, `K` enche o Chronos (fora de Shipping). O input é Enhanced Input criado em C++ (`CreateTestInput`), sem assets `IA_`/`IMC_` próprios.
 
 ---
 
@@ -96,7 +96,7 @@ O `UChronosFeedbackComponent` ouve o combate, o Chronos e o gancho (`EChronosFee
 
 | Widget | Base C++ | Conteúdo |
 | :--- | :--- | :--- |
-| `WBP_HUD_Combat` | `UChronosHUDWidget` | HP, stamina, Chronos, gancho e o texto `CombatFeedbackText` (avisos de combate) |
+| `WBP_HUD_Combat` | `UChronosHUDWidget` | HP, stamina, Chronos, gancho, arma na mão (`WeaponText`) e o texto `CombatFeedbackText` (avisos de combate) |
 | `WBP_PauseMenu` | `UChronosPauseMenuWidget` | Continuar / Reiniciar |
 | `WBP_DeathScreen` | `UChronosDeathScreenWidget` | Tela de morte e reinício |
 | `WBP_EnemyOverhead` | `UChronosEnemyOverheadWidget` | HP, Postura, estado e marcador de lock-on |
@@ -109,7 +109,20 @@ O `AChronosDebugHUD` (definido no GameMode) continua desenhando o que não tem w
 
 * Arena de teste: `Content/ChronosEdge/Maps/L_Arena_DistritoSuspenso` (4 Espadachins, 1 Atirador, 1 Drone, 7 pontos de gancho). É o mapa inicial do Editor; o `GameDefaultMap` ainda é o do template.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada ou ondas. A arena serve só para testar o combate.
-* Ainda não implementados: armas, troca e fusão, cristais, maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
+* Ainda não implementados: fusão de armas, animações de ataque próprias para cada arma, maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
+
+---
+
+## Armas
+
+`UChronosWeaponComponent` guarda 2 slots de `UChronosWeaponData`, prende a malha ativa ao socket `HandGrip_R` e passa os números dela ao `UChronosCombatComponent`. Troca com cooldown de 1,5 s (`Q` / botão lateral), mantendo a etapa e o prazo do combo; o primeiro golpe que acerta depois dela causa +20% (GDD 5.1).
+
+| Arma | Dano leve / pesado | Postura leve / pesada | Alcance | Intervalo leve |
+| :--- | :---: | :---: | :---: | :---: |
+| Katana | 14 / 35 | 14 / 28 | 190 cm | 0,35 s |
+| Martelo | 18 / 45 | 24 / 48 | 230 cm | 0,70 s |
+
+Os números vêm da tabela 4.2 de [combat_data_specs.md](combat_data_specs.md).
 
 ---
 
