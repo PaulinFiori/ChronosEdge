@@ -145,6 +145,10 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void PostInitializeComponents() override;
 
+	/** Deslocamento da camera sobre o ombro (cm, no espaco do SpringArm): deixa o centro da tela livre para a mira. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	FVector CameraShoulderOffset = FVector(0.0f, 60.0f, 60.0f);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

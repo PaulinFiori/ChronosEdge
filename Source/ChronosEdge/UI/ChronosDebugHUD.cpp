@@ -53,6 +53,7 @@ void AChronosDebugHUD::DrawHUD()
 
 	DrawEnemyBars();
 	DrawLockOnMarker();
+	DrawGrappleAim();
 	DrawFloatingTexts();
 	// Por ultimo na tela, mesmo se o pawn nao tiver as barras abaixo.
 	ON_SCOPE_EXIT
@@ -206,6 +207,51 @@ void AChronosDebugHUD::DrawLockOnMarker()
 	DrawLine(X + Size, Y, X, Y + Size, Color, 3.0f);
 	DrawLine(X, Y + Size, X - Size, Y, Color, 3.0f);
 	DrawLine(X - Size, Y, X, Y - Size, Color, 3.0f);
+}
+
+void AChronosDebugHUD::DrawGrappleAim()
+{
+	const APawn* Pawn = GetOwningPawn();
+	const UGrappleComponent* Grapple = Pawn ? Pawn->FindComponentByClass<UGrappleComponent>() : nullptr;
+	const UChronosCombatComponent* Combat = Pawn ? Pawn->FindComponentByClass<UChronosCombatComponent>() : nullptr;
+	if (!Grapple || (Combat && Combat->IsDead()) || GetWorld()->IsPaused())
+	{
+		return;
+	}
+
+	AActor* Target = nullptr;
+	const EChronosGrappleAim Aim = Grapple->GetAim(Target);
+	const FLinearColor Color = Aim == EChronosGrappleAim::Ready ? FLinearColor(0.2f, 1.0f, 0.4f)
+		: Aim == EChronosGrappleAim::OutOfRange ? FLinearColor(1.0f, 0.55f, 0.05f)
+		: Aim == EChronosGrappleAim::NotReady ? FLinearColor(0.55f, 0.55f, 0.55f)
+		: FLinearColor::White;
+
+	// Ponto central com contorno, para aparecer contra o ceu.
+	const float CenterX = Canvas->ClipX * 0.5f;
+	const float CenterY = Canvas->ClipY * 0.5f;
+	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f), CenterX - 4.0f, CenterY - 4.0f, 8.0f, 8.0f);
+	DrawRect(Color, CenterX - 2.0f, CenterY - 2.0f, 4.0f, 4.0f);
+
+	const FVector Screen = Target ? Project(Target->GetActorLocation()) : FVector::ZeroVector;
+	if (!Target || Screen.Z <= 0.0f)
+	{
+		return;
+	}
+
+	constexpr float Size = 18.0f;
+	const float X = Screen.X;
+	const float Y = Screen.Y;
+	DrawLine(X, Y - Size, X + Size, Y, Color, 3.0f);
+	DrawLine(X + Size, Y, X, Y + Size, Color, 3.0f);
+	DrawLine(X, Y + Size, X - Size, Y, Color, 3.0f);
+	DrawLine(X - Size, Y, X, Y - Size, Color, 3.0f);
+
+	if (Aim == EChronosGrappleAim::OutOfRange)
+	{
+		const float Meters = FVector::Dist(Pawn->GetActorLocation(), Target->GetActorLocation()) / 100.0f;
+		DrawText(FString::Printf(TEXT("LONGE  %.0f m"), FMath::CeilToFloat(Meters)), Color,
+			X + Size + 6.0f, Y - 8.0f, GEngine->GetMediumFont());
+	}
 }
 
 void AChronosDebugHUD::DrawPauseOverlay()

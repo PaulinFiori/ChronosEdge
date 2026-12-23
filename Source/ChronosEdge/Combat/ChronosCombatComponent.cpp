@@ -1,6 +1,7 @@
 #include "Combat/ChronosCombatComponent.h"
 
 #include "Character/ChronosLockOnComponent.h"
+#include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
 #include "Combat/ChronosCrystalComponent.h"
@@ -325,6 +326,8 @@ void UChronosCombatComponent::StopDash()
 	if (const ACharacter* Character = Cast<ACharacter>(GetOwner()))
 	{
 		Character->GetCharacterMovement()->RemoveRootMotionSource(DashSourceName);
+		// Esquivar, morrer ou cair no vao tambem solta o gancho.
+		Character->GetCharacterMovement()->RemoveRootMotionSource(UGrappleComponent::PullSourceName);
 	}
 }
 

@@ -5,12 +5,20 @@
 #include "CollisionQueryParams.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/CollisionProfile.h"
 #include "Enemies/ChronosEnemyBase.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -24,9 +32,15 @@ namespace
 	constexpr float PullMinimumTravel = 10.0f;
 }
 
+const FName UGrappleComponent::PullSourceName(TEXT("ChronosGrapplePull"));
+
 UGrappleComponent::UGrappleComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	// So liga enquanto a arma aparece; depois da animacao, para a mao nao ficar um quadro atras.
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
+	GunMesh = FSoftObjectPath(TEXT("/Game/ChronosEdge/Character/Grapple/SM_ArmaGancho.SM_ArmaGancho"));
 	GrapplePointClass = FSoftObjectPath(TEXT("/Game/Blueprints/BP_GrapplePoint.BP_GrapplePoint_C"));
 }
 
@@ -49,7 +63,7 @@ bool UGrappleComponent::GetView(FVector& OutLocation, FVector& OutForward) const
 	return true;
 }
 
-bool UGrappleComponent::HasLineOfSight(const FVector& From, const AActor& Target) const
+bool UGrappleComponent::HasLineOfSight(const FVector& From, const AActor& Target, bool bDraw) const
 {
 	if (!bRequireLineOfSight)
 	{
@@ -66,7 +80,7 @@ bool UGrappleComponent::HasLineOfSight(const FVector& From, const AActor& Target
 		return true;
 	}
 
-	if (bDrawDebug)
+	if (bDraw && bDrawDebug)
 	{
 		DrawDebugLine(World, From, HitResult.ImpactPoint, FColor::Red, false, DebugDrawDuration, 0, 1.5f);
 		DrawDebugSphere(World, HitResult.ImpactPoint, 16.0f, 8, FColor::Red, false, DebugDrawDuration, 0, 1.5f);
@@ -85,6 +99,11 @@ float UGrappleComponent::GetAimDot(const AActor& Target) const
 }
 
 AActor* UGrappleComponent::FindBestGrappleTarget() const
+{
+	return FindPoint(GrappleRange, true);
+}
+
+AActor* UGrappleComponent::FindPoint(float Range, bool bDraw) const
 {
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
@@ -106,7 +125,7 @@ AActor* UGrappleComponent::FindBestGrappleTarget() const
 	}
 
 	const FVector OwnerLocation = Owner->GetActorLocation();
-	const float GrappleRangeSq = FMath::Square(FMath::Max(0.0f, GrappleRange));
+	const float GrappleRangeSq = FMath::Square(FMath::Max(0.0f, Range));
 	const UChronosLockOnComponent* LockOn = Owner->FindComponentByClass<UChronosLockOnComponent>();
 	const float ClampedMaxAngle = FMath::Clamp(
 		LockOn && LockOn->IsLockedOn() ? LockOnAimAngleDegrees : MaxAimAngleDegrees, 0.0f, 180.0f);
@@ -124,7 +143,7 @@ AActor* UGrappleComponent::FindBestGrappleTarget() const
 		}
 
 		const float AimDot = GetAimDot(*Candidate);
-		if (AimDot < MinAimDot || AimDot <= BestAimDot || !HasLineOfSight(CameraLocation, *Candidate))
+		if (AimDot < MinAimDot || AimDot <= BestAimDot || !HasLineOfSight(CameraLocation, *Candidate, bDraw))
 		{
 			continue;
 		}
@@ -137,6 +156,11 @@ AActor* UGrappleComponent::FindBestGrappleTarget() const
 }
 
 AChronosEnemyBase* UGrappleComponent::FindEnemyPullTarget() const
+{
+	return FindEnemy(true);
+}
+
+AChronosEnemyBase* UGrappleComponent::FindEnemy(bool bDraw) const
 {
 	const AActor* Owner = GetOwner();
 	FVector CameraLocation, CameraForward;
@@ -151,7 +175,7 @@ AChronosEnemyBase* UGrappleComponent::FindEnemyPullTarget() const
 		return !Enemy.IsDead()
 			&& FVector::DistSquared(OwnerLocation, Enemy.GetActorLocation()) <= FMath::Square(GrappleRange)
 			&& Enemy.CanBePulledFrom(*Owner, EnemyPullStopDistance, PullMinimumTravel)
-			&& HasLineOfSight(CameraLocation, Enemy);
+			&& HasLineOfSight(CameraLocation, Enemy, bDraw);
 	};
 
 	const UChronosLockOnComponent* LockOn = Owner->FindComponentByClass<UChronosLockOnComponent>();
@@ -217,19 +241,12 @@ bool UGrappleComponent::TryGrapple()
 		return false;
 	}
 
-	AChronosEnemyBase* Enemy = FindEnemyPullTarget();
-	AActor* Point = FindBestGrappleTarget();
-	const UChronosLockOnComponent* LockOn = OwnerCharacter->FindComponentByClass<UChronosLockOnComponent>();
-	if (Enemy && Point && !(LockOn && LockOn->GetTarget() == Enemy) && GetAimDot(*Point) >= GetAimDot(*Enemy))
-	{
-		Enemy = nullptr;
-	}
-
-	AActor* Target = Enemy ? Enemy : Point;
+	AActor* Target = SelectTarget(true);
 	if (!Target)
 	{
 		return false;
 	}
+	AChronosEnemyBase* Enemy = Cast<AChronosEnemyBase>(Target);
 
 	const FVector OwnerLocation = OwnerCharacter->GetActorLocation();
 	const FVector TargetLocation = Target->GetActorLocation();
@@ -252,14 +269,12 @@ bool UGrappleComponent::TryGrapple()
 	}
 	else
 	{
-		FVector LaunchVelocity = (TargetLocation - OwnerLocation).GetSafeNormal() * LaunchSpeed;
-		LaunchVelocity.Z += VerticalBoost;
-		// O dash sobrescreve a velocidade: sem cancelar, ele engoliria o lancamento.
+		// Um dash em andamento (ou a puxada anterior) sai antes da nova.
 		if (Combat)
 		{
 			Combat->StopDash();
 		}
-		OwnerCharacter->LaunchCharacter(LaunchVelocity, true, true);
+		PullOwnerTo(*OwnerCharacter, *Target);
 	}
 
 	if (Combat)
@@ -269,6 +284,214 @@ bool UGrappleComponent::TryGrapple()
 		Combat->ResetAirDash();
 	}
 	StartCooldown();
+	ShowGun(*Target);
 	OnGrappleFired.Broadcast();
 	return true;
+}
+
+AActor* UGrappleComponent::SelectTarget(bool bDraw) const
+{
+	AChronosEnemyBase* Enemy = FindEnemy(bDraw);
+	AActor* Point = FindPoint(GrappleRange, bDraw);
+	const AActor* Owner = GetOwner();
+	const UChronosLockOnComponent* LockOn = Owner ? Owner->FindComponentByClass<UChronosLockOnComponent>() : nullptr;
+	if (Enemy && Point && !(LockOn && LockOn->GetTarget() == Enemy) && GetAimDot(*Point) >= GetAimDot(*Enemy))
+	{
+		Enemy = nullptr;
+	}
+	return Enemy ? Enemy : Point;
+}
+
+EChronosGrappleAim UGrappleComponent::GetAim(AActor*& OutTarget) const
+{
+	OutTarget = nullptr;
+	const AActor* Owner = GetOwner();
+	const UChronosCombatComponent* Combat = Owner ? Owner->FindComponentByClass<UChronosCombatComponent>() : nullptr;
+	if (!Owner || (Combat && Combat->IsDead()))
+	{
+		return EChronosGrappleAim::None;
+	}
+
+	OutTarget = SelectTarget(false);
+	if (OutTarget)
+	{
+		return IsOnCooldown() || (Combat && Combat->GetStamina() < GrappleStaminaCost)
+			? EChronosGrappleAim::NotReady : EChronosGrappleAim::Ready;
+	}
+
+	// Alem do alcance so vale avisar ate o triplo dele.
+	OutTarget = FindPoint(GrappleRange * 3.0f, false);
+	return OutTarget ? EChronosGrappleAim::OutOfRange : EChronosGrappleAim::None;
+}
+
+void UGrappleComponent::PullOwnerTo(ACharacter& Character, AActor& Anchor) const
+{
+	UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	Movement->RemoveRootMotionSource(PullSourceName);
+	// O ponto e um marcador: sem isto a capsula parava (ou ficava em pe) na esfera dele.
+	Character.GetCapsuleComponent()->IgnoreActorWhenMoving(&Anchor, true);
+	// Andando, o CharacterMovement ignora o eixo Z do root motion.
+	Movement->SetMovementMode(MOVE_Falling);
+
+	const FVector Start = Character.GetActorLocation();
+	const FVector End = Anchor.GetActorLocation();
+	const TSharedPtr<FRootMotionSource_MoveToForce> Pull = MakeShared<FRootMotionSource_MoveToForce>();
+	Pull->InstanceName = PullSourceName;
+	Pull->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Pull->Priority = 400;
+	Pull->StartLocation = Start;
+	Pull->TargetLocation = End;
+	Pull->Duration = FMath::Max(0.05f, FVector::Dist(Start, End) / FMath::Max(1.0f, LaunchSpeed));
+	// Solta parado: o jogador cai do ponto, sem passar da plataforma.
+	Pull->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+	Pull->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+	Movement->ApplyRootMotionSource(Pull);
+}
+
+bool UGrappleComponent::IsPulling() const
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!Character)
+	{
+		return false;
+	}
+	// A remocao so e efetivada no proximo movimento; ate la a fonte fica marcada.
+	const TSharedPtr<FRootMotionSource> Pull = Character->GetCharacterMovement()->GetRootMotionSource(PullSourceName);
+	return Pull.IsValid() && !Pull->Status.HasFlag(ERootMotionSourceStatusFlags::MarkedForRemoval);
+}
+
+void UGrappleComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	CreateGun();
+	CreateCable();
+}
+
+void UGrappleComponent::CreateGun()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UStaticMesh* Mesh = GunMesh.LoadSynchronous();
+	if (Gun || !Character || !Mesh || !Character->GetMesh()->DoesSocketExist(GunBone))
+	{
+		return;
+	}
+
+	Gun = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("GrappleGun"));
+	Gun->SetStaticMesh(Mesh);
+	Gun->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Gun->SetCanEverAffectNavigation(false);
+	// Posicao e rotacao vem do AimGun: a arma aponta para o alvo, nao segue o giro do pulso.
+	Gun->SetUsingAbsoluteLocation(true);
+	Gun->SetUsingAbsoluteRotation(true);
+	Gun->SetUsingAbsoluteScale(true);
+	Gun->SetupAttachment(Character->GetRootComponent());
+	Gun->RegisterComponent();
+	Gun->SetHiddenInGame(true);
+}
+
+void UGrappleComponent::CreateCable()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (Cable || !Character || !Cylinder)
+	{
+		return;
+	}
+
+	Cable = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("GrappleCable"));
+	Cable->SetStaticMesh(Cylinder);
+	// Mesmo ciano do nucleo da argola, para o cabo aparecer contra o ceu.
+	if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(
+		nullptr, TEXT("/Game/ChronosEdge/Character/Grapple/M_AncoraBrilho.M_AncoraBrilho")))
+	{
+		Cable->SetMaterial(0, Material);
+	}
+	Cable->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Cable->SetCanEverAffectNavigation(false);
+	Cable->SetCastShadow(false);
+	Cable->SetUsingAbsoluteLocation(true);
+	Cable->SetUsingAbsoluteRotation(true);
+	Cable->SetUsingAbsoluteScale(true);
+	Cable->SetupAttachment(Character->GetRootComponent());
+	Cable->RegisterComponent();
+	Cable->SetHiddenInGame(true);
+}
+
+void UGrappleComponent::UpdateCable(const AActor& Target)
+{
+	if (!Cable)
+	{
+		return;
+	}
+
+	const AChronosEnemyBase* Enemy = Cast<AChronosEnemyBase>(&Target);
+	const bool bPulling = Enemy ? Enemy->IsBeingPulled() : IsPulling();
+	Cable->SetHiddenInGame(!bPulling);
+	if (!bPulling)
+	{
+		return;
+	}
+
+	const FVector Start = Gun
+		? Gun->GetComponentTransform().TransformPosition(GunMuzzlePoint)
+		: GetOwner()->GetActorLocation();
+	const FVector ToTarget = Target.GetActorLocation() - Start;
+	// O cilindro da Engine mede 100 cm de diametro e de altura, com o eixo em Z.
+	Cable->SetWorldScale3D(FVector(CableThickness, CableThickness, ToTarget.Size()) / 100.0f);
+	Cable->SetWorldLocationAndRotation(Start + ToTarget * 0.5f, FRotationMatrix::MakeFromZ(ToTarget).ToQuat());
+}
+
+void UGrappleComponent::ShowGun(const AActor& Target)
+{
+	GunTarget = &Target;
+	GunTimeLeft = GunMinVisibleTime;
+	if (Gun)
+	{
+		Gun->SetHiddenInGame(false);
+	}
+	SetComponentTickEnabled(true);
+	AimGun();
+}
+
+void UGrappleComponent::AimGun()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const AActor* Target = GunTarget.Get();
+	if (!Character || !Target)
+	{
+		return;
+	}
+	if (!Gun)
+	{
+		UpdateCable(*Target);
+		return;
+	}
+
+	const FVector Hand = Character->GetMesh()->GetSocketLocation(GunBone);
+	const FQuat Rotation = (Target->GetActorLocation() - Hand).ToOrientationQuat() * GunMeshRotation.Quaternion();
+	Gun->SetWorldScale3D(FVector(GunScale));
+	Gun->SetWorldLocationAndRotation(Hand - Rotation.RotateVector(GunGripPoint * GunScale), Rotation);
+	UpdateCable(*Target);
+}
+
+void UGrappleComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	GunTimeLeft -= DeltaTime;
+	const UChronosCombatComponent* Combat = GetOwner()->FindComponentByClass<UChronosCombatComponent>();
+	if ((GunTimeLeft <= 0.0f && !IsPulling()) || !GunTarget.IsValid() || (Combat && Combat->IsDead()))
+	{
+		if (Gun)
+		{
+			Gun->SetHiddenInGame(true);
+		}
+		if (Cable)
+		{
+			Cable->SetHiddenInGame(true);
+		}
+		SetComponentTickEnabled(false);
+		return;
+	}
+	AimGun();
 }

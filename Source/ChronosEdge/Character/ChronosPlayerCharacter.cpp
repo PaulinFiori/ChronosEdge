@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Character/ChronosLockOnComponent.h"
 #include "Character/GrappleComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
 #include "Combat/ChronosCrystalComponent.h"
@@ -167,6 +168,11 @@ void AChronosPlayerCharacter::BeginPlay()
 	if (UGrappleComponent* Grapple = FindComponentByClass<UGrappleComponent>())
 	{
 		Grapple->OnCooldownStarted.AddUniqueDynamic(this, &AChronosPlayerCharacter::HandleGrappleUsed);
+	}
+	// O SpringArm vem do Blueprint filho; soma ao que ele ja definir.
+	if (USpringArmComponent* Arm = FindComponentByClass<USpringArmComponent>())
+	{
+		Arm->SocketOffset += CameraShoulderOffset;
 	}
 	CreateWidgets();
 }

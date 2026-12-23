@@ -8,7 +8,7 @@ class UChronosCombatComponent;
 class UChronosComponent;
 
 /**
- * HUD de teste: desenha a pausa, a tela de morte, o marcador de lock-on, Chronos, stamina, HP e avisos de combate do pawn controlado, barras dos inimigos e textos flutuantes direto no Canvas.
+ * HUD de teste: desenha a pausa, a tela de morte, o mira do gancho, marcador de lock-on, Chronos, stamina, HP e avisos de combate do pawn controlado, barras dos inimigos e textos flutuantes direto no Canvas.
  * Somente leitura dos componentes. Cada parte some quando o widget UMG correspondente existe
  * (do AChronosPlayerCharacter ou sobre o inimigo).
  */
@@ -34,6 +34,8 @@ private:
 	void DrawCombatMessages(const UChronosCombatComponent& Combat);
 	void DrawEnemyBars();
 	void DrawLockOnMarker();
+	/** Mira no centro da tela e marcador no alvo que o gancho pegaria. */
+	void DrawGrappleAim();
 	void DrawPauseOverlay();
 	void DrawDeathOverlay();
 	/** Escurece a tela e escreve Text no centro. */

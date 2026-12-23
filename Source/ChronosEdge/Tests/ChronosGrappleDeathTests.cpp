@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/StaticMeshComponent.h"
 #include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
@@ -53,16 +54,73 @@ bool FGrapplePointTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("Sem tag nem classe: nada"), Grapple->FindBestGrappleTarget());
 	Anchor->Tags.Add(TEXT("GrapplePoint"));
 	TestTrue(TEXT("Com a tag"), Grapple->FindBestGrappleTarget() == Anchor);
-	// LaunchCharacter nao faz nada com o movimento desativado.
-	W.Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	// Sem isto o CharacterMovement espera os movimentos de um cliente de rede.
+	W.PlayerController->SetAsLocalPlayerController();
 	TestTrue(TEXT("Dispara"), Grapple->TryGrapple());
-	TestTrue(TEXT("Lanca o jogador"), W.Player->GetCharacterMovement()->PendingLaunchVelocity.X > 0.0f);
+	TestTrue(TEXT("Puxa o jogador"), Grapple->IsPulling());
+	W.Advance(100);
+	TestTrue(TEXT("Anda rumo ao ponto"), W.Player->GetActorLocation().X > 100.0f);
 
 	// Os BP_GrapplePoint da arena nao tem a tag: valem pela classe.
 	Anchor->Destroy();
 	Grapple->GrapplePointClass = ATargetPoint::StaticClass();
 	ATargetPoint* Untagged = SpawnAnchor<ATargetPoint>(W, FVector(800.0f, 0.0f, 200.0f));
 	TestTrue(TEXT("Pela classe, sem tag"), Grapple->FindBestGrappleTarget() == Untagged);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGrappleAimStateTest, "ChronosEdge.Grapple.AimState", GrappleTestFlags)
+bool FGrappleAimStateTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	UGrappleComponent* Grapple = AddGrapple(W);
+	AActor* Target = nullptr;
+	W.Advance(20);
+	TestTrue(TEXT("Nada na mira"), Grapple->GetAim(Target) == EChronosGrappleAim::None);
+
+	AActor* Anchor = SpawnAnchor(W, FVector(2100.0f, 0.0f, 200.0f));
+	Anchor->Tags.Add(TEXT("GrapplePoint"));
+	TestTrue(TEXT("Alem dos 18 m"), Grapple->GetAim(Target) == EChronosGrappleAim::OutOfRange);
+	TestTrue(TEXT("Aponta qual"), Target == Anchor);
+
+	Anchor->SetActorLocation(FVector(800.0f, 0.0f, 200.0f));
+	TestTrue(TEXT("No alcance"), Grapple->GetAim(Target) == EChronosGrappleAim::Ready);
+
+	W.Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	TestTrue(TEXT("Dispara"), Grapple->TryGrapple());
+	TestTrue(TEXT("Em recarga"), Grapple->GetAim(Target) == EChronosGrappleAim::NotReady);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGrappleDirectPullTest, "ChronosEdge.Grapple.DirectPull", GrappleTestFlags)
+bool FGrappleDirectPullTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	UGrappleComponent* Grapple = AddGrapple(W);
+	Grapple->GrappleCooldown = 0.0f;
+	W.PlayerController->SetAsLocalPlayerController();
+	const FVector Far(1600.0f, 0.0f, 500.0f);
+	AActor* Anchor = SpawnAnchor(W, Far);
+	Anchor->Tags.Add(TEXT("GrapplePoint"));
+	W.Advance(20);
+
+	// 1676 cm a 1600 cm/s: chega em 1,05 s, do limite do alcance.
+	TestTrue(TEXT("Dispara"), Grapple->TryGrapple());
+	W.Advance(100);
+	const UStaticMeshComponent* Cable = Grapple->GetCableComponent();
+	TestTrue(TEXT("Cabo a vista na puxada"), Cable && !Cable->bHiddenInGame);
+	W.Advance(970);
+	TestFalse(TEXT("Soltou"), Grapple->IsPulling());
+	TestTrue(TEXT("Cabo some ao soltar"), Cable && Cable->bHiddenInGame);
+	TestTrue(TEXT("Chegou ao ponto"), W.Player->GetActorLocation().Equals(Far, 30.0f));
+	TestTrue(TEXT("Sem embalo para a frente"),
+		FMath::IsNearlyZero(W.Player->GetCharacterMovement()->Velocity.X, 1.0));
+
+	W.Player->SetActorLocation(FVector::ZeroVector);
+	TestTrue(TEXT("Dispara de novo"), Grapple->TryGrapple());
+	W.Advance(100);
+	W.Player->GetCombatComponent()->StopDash();
+	TestFalse(TEXT("A esquiva ou a morte soltam o gancho"), Grapple->IsPulling());
 	return true;
 }
 
@@ -79,7 +137,7 @@ bool FGrapplePullMeleeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Sendo puxado"), Enemy->IsBeingPulled());
 	TestFalse(TEXT("Ataque interrompido"), Enemy->IsAttacking());
 	TestFalse(TEXT("Nao ataca puxado"), Enemy->StartTestAttack(W.Player));
-	TestTrue(TEXT("Jogador nao e lancado"), W.Player->GetCharacterMovement()->PendingLaunchVelocity.IsZero());
+	TestFalse(TEXT("Jogador nao e puxado"), Grapple->IsPulling());
 
 	W.Advance(500);
 	TestFalse(TEXT("Chegou"), Enemy->IsBeingPulled());
@@ -161,9 +219,9 @@ bool FGrappleStaminaTest::RunTest(const FString& Parameters)
 
 	// Sobra 10: menos que o custo.
 	TestTrue(TEXT("Esvazia"), Combat->TrySpendStamina(Combat->GetStamina() - 10.0f));
-	W.Player->GetCharacterMovement()->PendingLaunchVelocity = FVector::ZeroVector;
+	W.Player->GetCombatComponent()->StopDash();
 	TestFalse(TEXT("Ponto: sem stamina"), Grapple->TryGrapple());
-	TestTrue(TEXT("Nao lanca"), W.Player->GetCharacterMovement()->PendingLaunchVelocity.IsZero());
+	TestFalse(TEXT("Nao puxa"), Grapple->IsPulling());
 	TestEqual(TEXT("Nao gasta"), Combat->GetStamina(), 10.0f);
 
 	Anchor->Destroy();
