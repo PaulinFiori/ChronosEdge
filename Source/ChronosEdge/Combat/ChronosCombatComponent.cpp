@@ -3,6 +3,7 @@
 #include "Character/ChronosLockOnComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatFeedbackSubsystem.h"
+#include "Combat/ChronosCrystalComponent.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Enemies/ChronosEnemyBase.h"
@@ -116,7 +117,7 @@ bool UChronosCombatComponent::ApplyLightHit(AChronosEnemyBase* Target)
 	DamagePosture(*Target, LightPostureDamage);
 	ApplyHitstop(HitstopDuration, Target);
 
-	if (Target->ApplyDamage(LightAttackDamage * (bCombo ? ComboDamageMultiplier : 1.0f)))
+	if (Target->ApplyDamage(ScaleDamageFor(*Target, LightAttackDamage * (bCombo ? ComboDamageMultiplier : 1.0f))))
 	{
 		Report(EChronosCombatEvent::Execution);
 		GainChronos(EChronosGainSource::Execution);
@@ -140,7 +141,7 @@ bool UChronosCombatComponent::ApplyHeavyHit(AChronosEnemyBase* Target)
 		: bBrokePosture ? EChronosCombatEvent::PostureBreak : EChronosCombatEvent::HeavyHit);
 	ApplyHitstop(HeavyHitstopDuration, Target);
 
-	if (Target->ApplyDamage(HeavyAttackDamage * (bFinisher ? FinisherDamageMultiplier : 1.0f)))
+	if (Target->ApplyDamage(ScaleDamageFor(*Target, HeavyAttackDamage * (bFinisher ? FinisherDamageMultiplier : 1.0f))))
 	{
 		// O aviso de finalizador vale mais que o de finalizacao.
 		if (!bFinisher)
@@ -193,11 +194,13 @@ bool UChronosCombatComponent::Dodge()
 	if (bInAir)
 	{
 		// Sem janela perfeita: o GDD so a define para a esquiva no chao.
-		if (!bAirDashAvailable || !TrySpendStamina(AirDashStaminaCost))
+		const UChronosCrystalComponent* Crystals = FindCrystals();
+		const int32 MaxAirDashes = 1 + (Crystals ? Crystals->GetExtraAirDashes() : 0);
+		if (AirDashesUsed >= MaxAirDashes || !TrySpendStamina(AirDashStaminaCost))
 		{
 			return false;
 		}
-		bAirDashAvailable = false;
+		++AirDashesUsed;
 		StartDash(true);
 		OnFeedbackCue.Broadcast(EChronosFeedbackCue::Dodge, GetOwner()->GetActorLocation());
 		return true;
@@ -304,6 +307,11 @@ EChronosHitResult UChronosCombatComponent::ReceiveHit(float Damage, AChronosEnem
 		ParryReadyTime = Never;
 		Report(EChronosCombatEvent::PerfectParry);
 		GainChronos(EChronosGainSource::PerfectParry);
+		const UChronosCrystalComponent* Crystals = FindCrystals();
+		if (UChronosComponent* Chronos = GetOwner()->FindComponentByClass<UChronosComponent>(); Chronos && Crystals)
+		{
+			Chronos->AddChronos(Crystals->GetPerfectParryChronosBonus());
+		}
 		if (IsValid(Attacker))
 		{
 			UChronosCombatFeedbackSubsystem::Show(*Attacker, EChronosFloatingText::Parry, TEXT("PARRY!"));
@@ -391,6 +399,17 @@ void UChronosCombatComponent::GainChronos(EChronosGainSource Source) const
 	{
 		Chronos->AddChronosFromSource(Source);
 	}
+}
+
+const UChronosCrystalComponent* UChronosCombatComponent::FindCrystals() const
+{
+	return GetOwner() ? GetOwner()->FindComponentByClass<UChronosCrystalComponent>() : nullptr;
+}
+
+float UChronosCombatComponent::ScaleDamageFor(const AChronosEnemyBase& Target, float Damage) const
+{
+	const UChronosCrystalComponent* Crystals = FindCrystals();
+	return Target.bHasShield && Crystals ? Damage * Crystals->GetShieldDamageMultiplier() : Damage;
 }
 
 void UChronosCombatComponent::Report(EChronosCombatEvent Event)

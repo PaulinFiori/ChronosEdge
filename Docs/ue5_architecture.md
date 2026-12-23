@@ -16,7 +16,7 @@
 | `Enemies/` | `AChronosEnemyBase`, `AChronosEnemyRanged`, `AChronosEnemyDrone`, `AChronosProjectile`, `AChronosEnemyAIController` | Inimigos e IA |
 | `Feedback/` | `UChronosFeedbackComponent`, `UChronosCameraShake`, `EChronosFeedbackCue` | Tremor, som e VFX |
 | `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
-| `Tests/` | — | 63 testes de automação (`ChronosEdge.*`) |
+| `Tests/` | — | 68 testes de automação (`ChronosEdge.*`) |
 
 `BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons e efeitos.
 
@@ -110,6 +110,20 @@ O `AChronosDebugHUD` (definido no GameMode) continua desenhando o que não tem w
 * Arena de teste: `Content/ChronosEdge/Maps/L_Arena_DistritoSuspenso` (4 Espadachins, 1 Atirador, 1 Drone, 7 pontos de gancho). É o mapa inicial do Editor; o `GameDefaultMap` ainda é o do template.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada ou ondas. A arena serve só para testar o combate.
 * Ainda não implementados: armas, troca e fusão, cristais, maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
+
+---
+
+## Cristais e visual do Drone
+
+| Cristal | Efeito | Origem do valor |
+| :--- | :--- | :--- |
+| Azul (Temporal) | Parry perfeito: +10 de Chronos | aprovado em 22/12/2026; o GDD não define |
+| Branco (Cinético) | +1 dash aéreo por salto | GDD 6.2 |
+| Vermelho (Ruptura) | +25% de dano de HP em inimigo com `bHasShield` | aprovado em 22/12/2026; o GDD não define |
+
+`UChronosCrystalComponent::Equip` / `Unequip` aceitam um cristal por eixo. A opção de explosão na troca de arma não foi implementada.
+
+O Drone usa `SM_Drone_Corpo` e quatro `SM_Drone_Helice`, giradas no `Tick` (`PropellerSpinSpeed`, afetado pelo `CustomTimeDilation`). A cápsula de colisão não mudou.
 
 ---
 

@@ -37,6 +37,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
 	bool bIsAerialTarget = false;
 
+	/** Tem Escudo: leva o bonus do cristal de Ruptura. Nenhum inimigo atual tem. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	bool bHasShield = false;
+
 	/** Falso: o AIController nao move este inimigo pela NavMesh na patrulha. */
 	virtual bool UsesNavPatrol() const { return true; }
 

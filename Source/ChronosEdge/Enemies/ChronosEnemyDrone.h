@@ -5,6 +5,7 @@
 #include "ChronosEnemyDrone.generated.h"
 
 class AChronosProjectile;
+class UStaticMeshComponent;
 
 /**
  * Drone Aereo (GDD secao 5.3): flutua acima do jogador, atira a distancia e, puxado pelo gancho,
@@ -50,6 +51,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Drone")
 	TSubclassOf<AChronosProjectile> ProjectileClass;
 
+	/** Giro das helices, em graus por segundo na escala do inimigo (Chronos e hitstop o desaceleram). So visual. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Visual|Drone", meta = (ClampMin = "0.0"))
+	float PropellerSpinSpeed = 1440.0f;
+
+	UStaticMeshComponent* GetBodyComponent() const { return Body; }
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetPropellers() const { return Propellers; }
+
+	virtual void Tick(float DeltaSeconds) override;
+
 	virtual bool UsesNavPatrol() const override { return false; }
 	virtual bool CanBePulledFrom(const AActor& Puller, float StopDistance, float MinTravel) const override;
 	/** Sempre falso: o movimento e o UpdateLocomotion, nao o path following. */
@@ -68,9 +78,13 @@ private:
 	/** Altura do chao sob o Drone; false sobre um abismo. */
 	bool FindGroundHeight(float& OutHeight) const;
 
-	/** Corpo provisorio (esfera achatada), escondido se um Blueprint filho der uma SkeletalMesh. */
-	UPROPERTY(VisibleAnywhere, Category = "Combat|Drone")
-	TObjectPtr<class UStaticMeshComponent> PlaceholderBody;
+	/** Corpo do modelo; some, com as helices, se um Blueprint filho der uma SkeletalMesh. */
+	UPROPERTY(VisibleAnywhere, Category = "Visual|Drone")
+	TObjectPtr<UStaticMeshComponent> Body;
+
+	/** Uma malha por rotor, todas iguais; o pivo e o eixo de giro. */
+	UPROPERTY(VisibleAnywhere, Category = "Visual|Drone")
+	TArray<TObjectPtr<UStaticMeshComponent>> Propellers;
 
 	FVector HomeLocation = FVector::ZeroVector;
 	/** Ultimo chao em que o jogador pisou na perseguicao: pular nao faz o Drone subir junto. */

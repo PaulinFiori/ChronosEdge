@@ -275,4 +275,45 @@ bool FDroneCameraTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneVisualTest, "ChronosEdge.Drone.ModelAndPropellers", DroneTestFlags)
+bool FDroneVisualTest::RunTest(const FString& Parameters)
+{
+	FLockOnWorld W;
+	AChronosEnemyDrone* Drone = SpawnDrone(W, FVector(600.0f, 0.0f, 262.0f));
+	Drone->GetCharacterMovement()->DisableMovement();
+	Drone->bAutoAttack = false;
+
+	const UStaticMesh* Body = Drone->GetBodyComponent()->GetStaticMesh();
+	if (!TestNotNull(TEXT("Corpo"), Body) || !TestEqual(TEXT("Quatro helices"), Drone->GetPropellers().Num(), 4))
+	{
+		return false;
+	}
+	int32 Triangles = Body->GetNumTriangles(0);
+	for (const UStaticMeshComponent* Propeller : Drone->GetPropellers())
+	{
+		if (!TestNotNull(TEXT("Malha da helice"), Propeller->GetStaticMesh().Get()))
+		{
+			return false;
+		}
+		Triangles += Propeller->GetStaticMesh()->GetNumTriangles(0);
+	}
+	TestTrue(FString::Printf(TEXT("20 a 40 mil triangulos (%d)"), Triangles), Triangles >= 20000 && Triangles <= 40000);
+
+	const UStaticMeshComponent* First = Drone->GetPropellers()[0];
+	const auto SpinDegrees = [&W, First](int32 Milliseconds)
+	{
+		const double Before = First->GetRelativeRotation().Yaw;
+		W.Advance(Milliseconds);
+		return static_cast<float>(FMath::Abs(FMath::FindDeltaAngleDegrees(Before, First->GetRelativeRotation().Yaw)));
+	};
+
+	Drone->PropellerSpinSpeed = 1000.0f;
+	TestEqual(TEXT("Gira"), SpinDegrees(100), 100.0f, 1.0f);
+	ActivateChronos(W);
+	TestEqual(TEXT("Gira a 0.3 no Chronos"), SpinDegrees(100), 30.0f, 1.0f);
+	Drone->ApplyDamage(Drone->MaxHealth);
+	TestEqual(TEXT("Morto: para"), SpinDegrees(100), 0.0f, 0.1f);
+	return true;
+}
+
 #endif

@@ -11,7 +11,6 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -24,6 +23,11 @@ namespace
 
 	/** Desnivel a partir do qual vale puxar um Drone que esta quase em cima do jogador, em cm. */
 	constexpr float PullMinimumHeight = 80.0f;
+
+	/** Eixos dos rotores no espaco da SM_Drone_Corpo, em cm (medidos no modelo). */
+	const FVector RotorOffsets[] = {
+		{ 36.6, -37.5, 11.8 }, { 36.6, 37.5, 11.8 }, { -36.6, -37.5, 11.8 }, { -36.6, 37.5, 11.8 }
+	};
 }
 
 AChronosEnemyDrone::AChronosEnemyDrone()
@@ -43,17 +47,30 @@ AChronosEnemyDrone::AChronosEnemyDrone()
 	Movement->DefaultLandMovementMode = MOVE_Flying;
 	Movement->bOrientRotationToMovement = false;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Engine/EngineDebugMaterials/DebugMeshMaterial.DebugMeshMaterial"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyMesh(TEXT("/Game/ChronosEdge/Enemies/Drone/SM_Drone_Corpo"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PropellerMesh(TEXT("/Game/ChronosEdge/Enemies/Drone/SM_Drone_Helice"));
 
-	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
-	PlaceholderBody->SetupAttachment(GetCapsuleComponent());
-	PlaceholderBody->SetStaticMesh(SphereMesh.Object);
-	PlaceholderBody->SetMaterial(0, Material.Object);
-	PlaceholderBody->SetRelativeScale3D(FVector(0.9f, 0.9f, 0.45f));
-	PlaceholderBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PlaceholderBody->SetCanEverAffectNavigation(false);
+	const auto SetupVisual = [](UStaticMeshComponent& Mesh, USceneComponent* Parent, UStaticMesh* Asset)
+	{
+		Mesh.SetupAttachment(Parent);
+		Mesh.SetStaticMesh(Asset);
+		Mesh.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh.SetCanEverAffectNavigation(false);
+	};
+
+	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	SetupVisual(*Body, GetCapsuleComponent(), BodyMesh.Object);
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(RotorOffsets); ++Index)
+	{
+		UStaticMeshComponent* Propeller = CreateDefaultSubobject<UStaticMeshComponent>(
+			*FString::Printf(TEXT("Propeller%d"), Index));
+		SetupVisual(*Propeller, Body, PropellerMesh.Object);
+		Propeller->SetRelativeLocation(RotorOffsets[Index]);
+		// Os rotores de um lado sao a meia-volta dos do outro.
+		Propeller->SetRelativeRotation(FRotator(0.0f, RotorOffsets[Index].Y > 0.0 ? 180.0f : 0.0f, 0.0f));
+		Propellers.Add(Propeller);
+	}
 }
 
 void AChronosEnemyDrone::BeginPlay()
@@ -65,11 +82,26 @@ void AChronosEnemyDrone::BeginPlay()
 
 	if (GetMesh()->GetSkeletalMeshAsset())
 	{
-		PlaceholderBody->SetVisibility(false);
+		Body->SetVisibility(false, true);
 	}
-	else if (UMaterialInstanceDynamic* Dynamic = PlaceholderBody->CreateDynamicMaterialInstance(0))
+}
+
+void AChronosEnemyDrone::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (IsDead())
 	{
-		Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.7f, 0.6f, 1.0f));
+		return;
+	}
+
+	// DeltaSeconds ja vem com o CustomTimeDilation do Drone.
+	const float Angle = PropellerSpinSpeed * DeltaSeconds;
+	for (int32 Index = 0; Index < Propellers.Num(); ++Index)
+	{
+		// Vizinhos giram em sentidos opostos, como num quadricoptero.
+		const bool bClockwise = (RotorOffsets[Index].X > 0.0) == (RotorOffsets[Index].Y > 0.0);
+		Propellers[Index]->AddLocalRotation(FRotator(0.0f, bClockwise ? Angle : -Angle, 0.0f));
 	}
 }
 

@@ -5,6 +5,7 @@
 #include "Character/GrappleComponent.h"
 #include "Chronos/ChronosComponent.h"
 #include "Combat/ChronosCombatComponent.h"
+#include "Combat/ChronosCrystalComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Feedback/ChronosFeedbackComponent.h"
@@ -24,6 +25,7 @@ AChronosPlayerCharacter::AChronosPlayerCharacter()
 {
 	ChronosComponent = CreateDefaultSubobject<UChronosComponent>(TEXT("Chronos"));
 	CombatComponent = CreateDefaultSubobject<UChronosCombatComponent>(TEXT("Combat"));
+	CrystalComponent = CreateDefaultSubobject<UChronosCrystalComponent>(TEXT("Crystals"));
 	LockOnComponent = CreateDefaultSubobject<UChronosLockOnComponent>(TEXT("LockOn"));
 	FeedbackComponent = CreateDefaultSubobject<UChronosFeedbackComponent>(TEXT("Feedback"));
 }

@@ -224,7 +224,7 @@ public:
 
 	/** Chamado ao pousar e ao acertar o gancho. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
-	void ResetAirDash() { bAirDashAvailable = true; }
+	void ResetAirDash() { AirDashesUsed = 0; }
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	float GetHealth() const { return CurrentHealth; }
@@ -262,6 +262,10 @@ private:
 	/** Retorna true se este dano iniciou o Stagger. */
 	bool DamagePosture(AChronosEnemyBase& Enemy, float Amount);
 	void GainChronos(EChronosGainSource Source) const;
+	/** Cristais do dono, ou nulo. */
+	const class UChronosCrystalComponent* FindCrystals() const;
+	/** Dano de HP com os bonus que dependem do alvo. */
+	float ScaleDamageFor(const AChronosEnemyBase& Target, float Damage) const;
 	void Report(EChronosCombatEvent Event);
 	void ApplyHitstop(float Duration, AChronosEnemyBase* Enemy);
 	void EndHitstop();
@@ -286,7 +290,8 @@ private:
 	FVector DodgeOrigin = FVector::ZeroVector;
 	bool bInHitstop = false;
 	EChronosCombatEvent LastEvent = EChronosCombatEvent::None;
-	bool bAirDashAvailable = true;
+	/** Dashes aereos gastos neste salto: 1 disponivel, mais os do cristal Cinetico. */
+	int32 AirDashesUsed = 0;
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Combat")
 	bool bIsDead = false;

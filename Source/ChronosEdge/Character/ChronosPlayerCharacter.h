@@ -7,6 +7,7 @@
 
 class UChronosCombatComponent;
 class UChronosComponent;
+class UChronosCrystalComponent;
 class UChronosDeathScreenWidget;
 class UChronosFeedbackComponent;
 class UChronosHUDWidget;
@@ -31,6 +32,8 @@ public:
 
 	UChronosComponent* GetChronosComponent() const { return ChronosComponent; }
 	UChronosCombatComponent* GetCombatComponent() const { return CombatComponent; }
+
+	UChronosCrystalComponent* GetCrystalComponent() const { return CrystalComponent; }
 
 	UChronosLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
@@ -126,6 +129,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UChronosCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UChronosCrystalComponent> CrystalComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "LockOn", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UChronosLockOnComponent> LockOnComponent;
