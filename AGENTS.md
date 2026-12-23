@@ -26,7 +26,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
 
 ---
 
-## Estado Atual (22/12/2026)
+## Estado Atual (23/12/2026)
 
 * **UI em UMG:** `WBP_HUD_Combat` (com o texto `CombatFeedbackText`), `WBP_PauseMenu`, `WBP_DeathScreen`, `WBP_EnemyOverhead`. O `AChronosDebugHUD` cobre o que não tem widget.
 * **Inimigos:** Espadachim (`BP_EnemyDummy`), Atirador (`AChronosEnemyRanged`), Drone Aéreo (`AChronosEnemyDrone`). Lock-on em alvo aéreo afasta o `SpringArm`. Chefe ainda não existe.
@@ -48,7 +48,7 @@ Antes de propor, implementar ou balancear qualquer mecânica, leia **[Docs/gdd_c
   * Responsabilidades separadas em componentes: `UChronosCombatComponent` (HP, stamina, janelas, dash), `UChronosComponent`, `UChronosLockOnComponent`, `UGrappleComponent`, `UChronosFeedbackComponent`.
   * Detalhes em **[Docs/ue5_architecture.md](Docs/ue5_architecture.md)**.
 * **Build (Linux):** com o Editor fechado, usar `-NoUBA`. Comandos em `Docs/ue5_architecture.md`, seção 9.
-* **Testes:** 76 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
+* **Testes:** 80 testes de automação (`Source/ChronosEdge/Tests/`, filtro `ChronosEdge`). Devem passar antes de commitar.
 
 ---
 
@@ -64,7 +64,7 @@ Content/ChronosEdge/
 ├── Combat/        # Dados de combate, armas
 ├── UI/            # WBP_* (HUD, menus)
 ├── Materials/     # M_*, MI_*
-├── Maps/          # L_* (arena de teste)
+├── Maps/          # L_* (arena de teste e trechos jogáveis)
 ├── Audio/         # SFX_*, BGM_*
 └── VFX/           # NS_* (Niagara Systems)
 ```

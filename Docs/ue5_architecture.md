@@ -16,7 +16,7 @@
 | `Enemies/` | `AChronosEnemyBase`, `AChronosEnemyRanged`, `AChronosEnemyDrone`, `AChronosProjectile`, `AChronosEnemyAIController` | Inimigos e IA |
 | `Feedback/` | `UChronosFeedbackComponent`, `UChronosCameraShake`, `EChronosFeedbackCue` | Tremor, som e VFX |
 | `UI/` | `UChronosHUDWidget`, `UChronosPauseMenuWidget`, `UChronosDeathScreenWidget`, `UChronosEnemyOverheadWidget`, `AChronosDebugHUD` | Bases dos WBPs e HUD de reserva |
-| `Tests/` | — | 76 testes de automação (`ChronosEdge.*`) |
+| `Tests/` | — | 80 testes de automação (`ChronosEdge.*`) |
 
 `BP_ThirdPersonCharacter` (filho de `AChronosPlayerCharacter`) adiciona o `UGrappleComponent` e atribui widgets, sons, efeitos, a malha e as animações.
 
@@ -57,12 +57,16 @@ As janelas são controladas por código, não por `AnimNotifyState`.
 * **Parry** (`F`): no sucesso, 100 de Postura no atacante.
 * **Esquiva / dash** (`Shift`): 20 de stamina no chão, 25 no ar (1 por salto, resetado ao pousar ou acertar o gancho). Dash por *root motion* (`400 cm` em `0.2 s`) na direção do input; sem input, para longe do alvo travado ou para a frente.
 * **Esquiva Perfeita:** a origem da esquiva continua "atingível" durante a janela, então um golpe que acertaria ali conta como esquivado. O rastro visual dessa origem está na seção 6.
-* **Gancho:** alcance `18 m`, 15 de stamina. Lança o jogador até o ponto de ancoragem ou puxa o inimigo.
+* **Gancho:** alcance `18 m`, 15 de stamina. Puxa o jogador em linha reta até o ponto de ancoragem (`LaunchSpeed`, 1600 cm/s) e o solta parado, ou puxa o inimigo. Esquiva, morte e zona de queda cancelam a puxada.
 * **Hitstop:** `0.04 s` no leve, `0.08 s` no pesado e no parry.
 
 Outros controles: `E` Chronos, `Q` troca de arma, botão esquerdo ataca (soltar rápido = leve; segurar 0,3 s = pesado, `HeavyHoldTime`), segurar `C` agacha (50% da velocidade, `CrouchSpeedScale`; atacar, esquivar, pular e gancho levantam), `Tab`/botão do meio lock-on, scroll troca de alvo, `P`/`Esc` pausa, `R` reinicia depois da morte, `K` enche o Chronos (fora de Shipping). O input é Enhanced Input criado em C++ (`CreateTestInput`), sem assets `IA_`/`IMC_` próprios.
 
 ---
+
+* Mira do gancho: `UGrappleComponent::GetAim` alimenta a mira central do `AChronosDebugHUD` (verde = dispara, laranja = além dos 18 m, cinza = recarga ou sem stamina). `CameraShoulderOffset` no jogador desloca a câmera para o ombro.
+
+* Visual do gancho: `BP_GrapplePoint` é uma argola giratória (`SM_AncoraGancho_*`, sem colisão); `SM_ArmaGancho` aparece na mão esquerda ao disparar (`UGrappleComponent`, categoria `Grapple|Gun`), com um cabo até o alvo enquanto há puxada (`Grapple|Cable`). Assets em `Content/ChronosEdge/Character/Grapple/`.
 
 ## 4. Câmera e lock-on
 
@@ -118,6 +122,7 @@ O `AChronosDebugHUD` (definido no GameMode) continua desenhando o que não tem w
 ## 8. Mapa e escopo
 
 * Arena de teste: `Content/ChronosEdge/Maps/L_Arena_DistritoSuspenso` (4 Espadachins, 1 Atirador, 1 Drone, 7 pontos de gancho). É o mapa inicial do Editor; o `GameDefaultMap` ainda é o do template.
+* Primeiro trecho jogável: `L_DistritoSuspenso_Bloco1` (spawn, 3 vãos com gancho, 2 encontros), montado com o `LowerSector_Mod` só por referência. `AChronosFallVolume` (`World/`) devolve o jogador que cai ao último ponto seguro, sem dano, e mata o inimigo que cai.
 * **Decisão:** o jogo final **não** terá foco em loop de arena fechada ou ondas. A arena serve só para testar o combate.
 * Ainda não implementados: fusão de armas, animações de ataque próprias para cada arma e etapa do combo (hoje todos usam o mesmo golpe de cima para baixo, com o punho corrigido na cópia `A_Player_Attack_Downward`), maestria, arquétipos além dos valores do Equilibrado, Chefe, Forja, checkpoints e save.
 
