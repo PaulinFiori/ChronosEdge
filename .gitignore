@@ -30,3 +30,7 @@ CMakeLists.txt
 *.tmp
 *~
 .DS_Store
+
+# Arquivos-fonte dos pacotes do Fab (já importados como .uasset)
+Content/LowerSector_Mod/**/*.tga
+Content/LowerSector_Mod/**/*.fbx
